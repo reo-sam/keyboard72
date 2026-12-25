@@ -96,6 +96,13 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
         RelinkForDescriptor(descriptor, nullptr);
 
         block_entries.erase(iter);
+
+        if (!fast_dispatch_table.empty()) {
+            auto& entry = fast_dispatch_table[FastDispatchIndex(descriptor.Value())];
+            if (entry.location_descriptor == descriptor.Value()) {
+                entry = fast_dispatch_empty;
+            }
+        }
     }
 
     ProtectCodeMemory();
@@ -107,6 +114,8 @@ void AddressSpace::ClearCache() {
     block_infos.clear();
     fastmem_patch_info.clear();
     block_references.clear();
+    std::fill(fast_dispatch_table.begin(), fast_dispatch_table.end(), fast_dispatch_empty);
+    cache_generation++;
     code.set_offset(prelude_info.end_of_prelude);
 }
 

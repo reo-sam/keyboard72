@@ -40,6 +40,14 @@ public:
 
     CodePtr GetOrEmit(IR::LocationDescriptor descriptor);
 
+    // Emitted blocks in the order they were emitted.
+    template<typename F>
+    void ForEachEmitted(F f) const {
+        for (const auto& [entry_point, location] : reverse_block_entries) {
+            f(location);
+        }
+    }
+
     void InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors);
 
     void ClearCache();
@@ -47,6 +55,21 @@ public:
     void DumpDisassembly() const;
 
 protected:
+    // Direct-mapped cache in front of block_entries, probed by the emitted dispatcher.
+    struct FastDispatchEntry {
+        u64 location_descriptor;
+        CodePtr code_ptr;
+    };
+    static_assert(sizeof(FastDispatchEntry) == 16);
+    static constexpr size_t fast_dispatch_table_bits = 13;
+    static constexpr FastDispatchEntry fast_dispatch_empty{~u64(0), nullptr};
+
+    // Has to match the lookup in A32AddressSpace::EmitPrelude.
+    static constexpr size_t FastDispatchIndex(u64 location_descriptor) {
+        const u32 pc = static_cast<u32>(location_descriptor);
+        return ((pc ^ (pc >> fast_dispatch_table_bits)) >> 1) & ((size_t(1) << fast_dispatch_table_bits) - 1);
+    }
+
     virtual EmitConfig GetEmitConfig() = 0;
     virtual void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) = 0;
 
@@ -99,6 +122,11 @@ protected:
     tsl::robin_map<CodePtr, FastmemPatchInfo> fastmem_patch_info;
     // Blocks that link to a descriptor. Each block registers once per target.
     tsl::robin_map<IR::LocationDescriptor, std::vector<CodePtr>> block_references;
+
+    // Empty unless the frontend's dispatcher uses it.
+    std::vector<FastDispatchEntry> fast_dispatch_table;
+    // Bumped whenever previously returned CodePtrs become dangling.
+    size_t cache_generation = 0;
 
     ExceptionHandler exception_handler;
     FastmemManager fastmem_manager;

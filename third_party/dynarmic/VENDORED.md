@@ -28,3 +28,16 @@ commits, except for the changes listed below. Licenses: `LICENSE.txt`
   compiled block, a few hundred KiB each) are kept per thread for reuse. With
   GrapheneOS's hardened allocator every such allocation was a fresh mapping,
   and that alone more than doubled the engine's start-up time.
+- `src/dynarmic/backend/arm64/{a32_address_space,address_space,emit_arm64_a32}.cpp`,
+  `address_space.h`: a jump whose target is not known when it is compiled looks
+  the target up in a table of 8,192 recent ones in emitted code, instead of
+  leaving it for the block map each time. Taken from
+  [Keyboard 67](https://github.com/Noorquacker/keyboard67) (Noorquacker), as are
+  the next two. Counted under emulation, 99.5% fewer trips to the block map while
+  typing. The table and the return stack are emptied when the code cache is.
+- `a32_address_space.cpp`: the verification pass, a check for dynarmic's own
+  developers, is not run on every block.
+- `src/dynarmic/interface/A32/a32.h`, `a32_interface.cpp`,
+  `address_space.{h,cpp}`: `Jit::Precompile` and `Jit::CompiledLocations`, to
+  compile a list of blocks ahead of running them. The instruction cache is
+  flushed for the new code only.

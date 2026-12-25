@@ -52,6 +52,10 @@ public class NINLib {
     }
 
 
+    // Keyboard 72: boots the engine and prepares the code a start runs, before the
+    // keyboard is shown (background thread). `profile` is the file that lists it.
+    public static native void preload(String profile);
+
     // Keyboard 72: shuts the engine down; the next call boots a fresh one (GL thread).
     public static native boolean restartEngine();
 

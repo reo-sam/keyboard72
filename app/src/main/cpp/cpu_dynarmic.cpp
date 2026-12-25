@@ -154,6 +154,14 @@ class DynarmicCpu : public Cpu {
   }
   void stop() override { jit().HaltExecution(Dynarmic::HaltReason::UserDefined1); }
 
+  // Of the first instance only: the second one runs little but the guest allocator.
+  std::vector<uint64_t> compiledBlocks() override {
+    return jits_.empty() ? std::vector<uint64_t>() : jits_[0]->CompiledLocations();
+  }
+  void precompile(const uint64_t* blocks, size_t count) override {
+    if (!jits_.empty()) jits_[0]->Precompile(blocks, count);
+  }
+
   void invalidateCode(uint32_t a, uint32_t n) override {
     for (auto& j : jits_) j->InvalidateCacheRange(a, n);
   }

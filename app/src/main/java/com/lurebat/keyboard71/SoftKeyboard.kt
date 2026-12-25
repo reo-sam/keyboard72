@@ -29,6 +29,7 @@ import com.jormy.nin.NINLib.onExternalSelChange
 import com.jormy.nin.NINLib.onTextSelection
 import com.jormy.nin.NINLib.onWordDestruction
 import com.lurebat.keyboard71.tasker.triggerBasicTaskerEvent
+import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,11 @@ class SoftKeyboard : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         keyboard = this
+        // The engine takes a second or more to start. Android usually creates the
+        // service well before the keyboard is first shown, so start it now, in the
+        // background. The list of code to prepare goes with the app's version.
+        val blocks = File(codeCacheDir, "startup-blocks.bin").path
+        Thread({ NINLib.preload(blocks) }, "nin-preload").start()
         window.window?.addFlags(
             WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or

@@ -21,6 +21,9 @@ Thanks for a great keyboard jormy!
 - Lots of optimizations in the binary, faster frametime and drawing, unnecessary 
   logging/diagnostics/etc. removed, frames no longer get rendered while not visible, 
   rendering paused when not typing to save battery, etc., 
+- The engine starts in the background when the keyboard service does, with the code it needed last time. Less work per
+  frame and touch in the emulator, and next to none while the keyboard is open but not used. From Noorquacker's
+  [Keyboard 67](https://github.com/Noorquacker/keyboard67), with changes
 - Should open properly on any input field now without having to close/reopen 
 - Password fields of every kind (including PINs) are now detected correctly and characters aren't
   doubled up sometimes (hopefully)
