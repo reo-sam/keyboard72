@@ -28,6 +28,9 @@ sealed class TextBoxEvent {
     data class WordDestruction(var destroyedWord: String?, var destroyedString: String?) :
         TextBoxEvent()
 
+    /** The keyboard appearance to show, in the engine's numbering (see Themes). */
+    data class Appearance(val slot: Themes.Slot) : TextBoxEvent()
+
     companion object {
         fun fromType(type: TextEventType, vararg args: String?): TextBoxEvent {
             return when (type) {

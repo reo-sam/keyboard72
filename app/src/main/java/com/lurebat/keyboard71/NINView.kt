@@ -371,6 +371,9 @@ class NINView(context: Context) : EXSurfaceView(context) {
         // editor event ends the wait at once. Drawing frames are unchanged.
         private const val FROZEN_STEP_NANOS = 16_666_667L
         @Volatile private var engineFrozen = false
+
+        /** Whether the engine is waiting for a touch, with nothing moving on the keyboard. */
+        val isIdle get() = engineFrozen
         @Volatile private var renderThread: Thread? = null
         private val wakeRequested = AtomicBoolean(false)
         private var lastStepNanos = 0L
@@ -414,6 +417,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
         private fun initEngine() {
             val metrics = globalView.resources.displayMetrics
             init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
+            NINLib.setAppearance(Themes.slot(globalView.context).ordinal)  // a fresh engine starts dark
             engineContext = ContextFactory.eglContext
         }
 
