@@ -36,3 +36,4 @@ add_library(gl2jni SHARED
   hot_dispatch.cpp bionic_hle.cpp gles_bridge.cpp jni_bridge.cpp cpu_dynarmic.cpp android_java.cpp ninlib_exports.cpp)
 target_link_libraries(gl2jni PRIVATE dynarmic GLESv2 android log)
 target_link_options(gl2jni PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+target_sources(gl2jni PRIVATE emoji.cpp)

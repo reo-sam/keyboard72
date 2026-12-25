@@ -65,6 +65,8 @@ void AndroidJavaHost::releaseGlobals() {
   freeSlots_.clear();
   locals_.clear();
   classes_.clear();
+  if (emojiRenderer_) env_->DeleteGlobalRef(emojiRenderer_);
+  emojiRenderer_ = nullptr;
 }
 
 void AndroidJavaHost::clearPendingException(const char* where) {
@@ -221,6 +223,80 @@ void AndroidJavaHost::exceptionDescribe() { env_->ExceptionDescribe(); }
 
 int32_t AndroidJavaHost::arrayLength(uint32_t array) {
   return env_->GetArrayLength(static_cast<jarray>(unwrap(array)));
+}
+
+jbyteArray AndroidJavaHost::toBytes(const void* data, size_t size) {
+  jbyteArray a = env_->NewByteArray(jsize(size));
+  if (a) env_->SetByteArrayRegion(a, 0, jsize(size), static_cast<const jbyte*>(data));
+  return a;
+}
+
+bool AndroidJavaHost::findEmojiRenderer() {
+  if (emojiRenderer_) return emojiDraw_ && emojiFilter_;
+  jclass local = env_->FindClass("com/lurebat/keyboard71/EmojiRenderer");
+  if (!local) {
+    clearPendingException("FindClass EmojiRenderer");
+    return false;
+  }
+  emojiRenderer_ = static_cast<jclass>(env_->NewGlobalRef(local));
+  env_->DeleteLocalRef(local);
+  emojiDraw_ = env_->GetStaticMethodID(emojiRenderer_, "draw", "([BI)[I");
+  if (emojiDraw_) emojiFilter_ = env_->GetStaticMethodID(emojiRenderer_, "filterList", "([B)[B");
+  clearPendingException("GetStaticMethodID EmojiRenderer");
+  return emojiDraw_ && emojiFilter_;
+}
+
+bool AndroidJavaHost::drawEmoji(const std::string& utf8, int32_t size, EmojiBitmap& out) {
+  if (!findEmojiRenderer()) return false;
+  jbyteArray text = toBytes(utf8.data(), utf8.size());
+  auto image = text ? static_cast<jintArray>(env_->CallStaticObjectMethod(emojiRenderer_, emojiDraw_, text, jint(size))) : nullptr;
+  clearPendingException("EmojiRenderer.draw");
+  if (text) env_->DeleteLocalRef(text);
+  if (!image) return false;
+  // Width, height, ascent and advance, then the ARGB pixels.
+  jint head[4] = {};
+  const jsize length = env_->GetArrayLength(image);
+  if (length > 4) env_->GetIntArrayRegion(image, 0, 4, head);
+  const bool ok = head[0] > 0 && head[1] > 0 && length == 4 + head[0] * head[1];
+  if (ok) {
+    out.width = head[0];
+    out.height = head[1];
+    out.ascent = head[2];
+    out.advance = head[3];
+    out.rgba.resize(size_t(length - 4));
+    env_->GetIntArrayRegion(image, 4, length - 4, reinterpret_cast<jint*>(out.rgba.data()));
+    for (uint32_t& p : out.rgba) p = (p & 0xff00ff00) | (p >> 16 & 0xff) | (p & 0xff) << 16;
+  }
+  env_->DeleteLocalRef(image);
+  return ok;
+}
+
+void AndroidJavaHost::filterEmojiList(std::vector<uint8_t>& list) {
+  if (!findEmojiRenderer()) return;
+  jbyteArray in = toBytes(list.data(), list.size());
+  auto filtered = in ? static_cast<jbyteArray>(env_->CallStaticObjectMethod(emojiRenderer_, emojiFilter_, in)) : nullptr;
+  clearPendingException("EmojiRenderer.filterList");
+  if (in) env_->DeleteLocalRef(in);
+  if (!filtered) return;
+  list.resize(size_t(env_->GetArrayLength(filtered)));
+  env_->GetByteArrayRegion(filtered, 0, jsize(list.size()), reinterpret_cast<jbyte*>(list.data()));
+  env_->DeleteLocalRef(filtered);
+}
+
+std::string AndroidJavaHost::filesDir() {
+  std::string dir;
+  jclass utils = env_->FindClass("com/jormy/nin/Utils");
+  jmethodID get = utils ? env_->GetStaticMethodID(utils, "homeDirectory", "()Ljava/lang/String;") : nullptr;
+  auto s = get ? static_cast<jstring>(env_->CallStaticObjectMethod(utils, get)) : nullptr;
+  clearPendingException("Utils.homeDirectory");
+  if (s) {
+    const char* chars = env_->GetStringUTFChars(s, nullptr);
+    if (chars) dir = chars;
+    if (chars) env_->ReleaseStringUTFChars(s, chars);
+    env_->DeleteLocalRef(s);
+  }
+  if (utils) env_->DeleteLocalRef(utils);
+  return dir;
 }
 
 bool AndroidJavaHost::readAsset(uint32_t asset_manager, const std::string& name, std::vector<uint8_t>& out) {

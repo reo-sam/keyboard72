@@ -33,6 +33,10 @@ Thanks for a great keyboard jormy!
   format as the original Nintype, so backups go both ways
 - Variable haptics
 - Newer emoji and kaomoji fonts, so the emoji and kaomoji pickers don't have blank spots.
+- Emoji are drawn in color with the phone's own emoji font, on the emoji board and everywhere else in the keyboard.
+  The board lists newer emoji, as far as the phone can draw them. Flags, families and skin tones stay whole among the
+  recent emoji, and backspace removes them whole. From Noorquacker's
+  [Keyboard 67](https://github.com/Noorquacker/keyboard67), with changes
 - A separate button to restart the engine in the app without having to open the nintype menu, so that
   if it freezes (which it shouldn't) you can reset easily
 - New settings page and icon

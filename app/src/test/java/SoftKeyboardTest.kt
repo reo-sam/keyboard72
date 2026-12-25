@@ -209,6 +209,21 @@ class SoftKeyboardTest {
     }
 
     @Test
+    fun testBackspaceTakesWholeEmoji() {
+        val emoji = listOf(
+            "👋", "👋🏽", "❤️", "☎", "1️⃣", "#⃣", "🇮🇳", "👨‍👩‍👧‍👦", "🧑🏽‍❤️‍💋‍🧑🏻", "🏳️‍🌈", "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F",
+        )
+        for (before in listOf("", "hi", "hi ", "12", "👋", "🇮🇳", "❤️", "नमस्ते"))
+            for (one in emoji)
+                for (single in listOf(true, false))
+                    assertEquals("$before + $one", before, remaining(before + one, null, single))
+        assertEquals("🇮🇳", remaining("🇮🇳🇮", null))
+        assertEquals("1", remaining("12", null))
+        assertEquals("क्", remaining("क्\u200D", null)) // joiners in Hindi are not emoji
+        assertEquals("👋", remaining("👋a", null))
+    }
+
+    @Test
     fun testBackspaceModes() {
         assertEquals("Hello world.".dropLast(1), remaining("Hello world. How are you", "S"))
         assertEquals("one", remaining("one\ntwo three", "L"))
