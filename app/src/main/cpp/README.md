@@ -15,7 +15,10 @@ The keyboard's engine (`src/main/jniLibs/armeabi/libgl2jni.so`) is a 32-bit ARM 
 | `jni_bridge.cpp` | Guest `JNIEnv`/`JavaVM` tables. Decodes `Call…Method`/`V`/`A` by method signature. Provides the `AAssetManager` imports. |
 | `android_java.{h,cpp}` | The real Java side: handle tables between 32-bit guest handles and JNI references, cached classes, exceptions logged and cleared. |
 | `ninlib_exports.cpp` | The `Java_com_jormy_nin_NINLib_*` natives, lazy boot, one lock around the engine, restart. |
-| `backup.{h,cpp}` | Export and import through the engine's own backup code (launch page). |
+| `backup.{h,cpp}` | Export, import and restore through the engine's own backup code (launch page). |
+| `themes.{h,cpp}` | Sets and reads the engine's light and dark themes, and tells it which to show (launch page, `Themes.kt`). |
+| `crash_note.{h,cpp}` | Leaves the reason and the engine's function names in a file when the shim stops the app (`CrashReport.kt`). |
+| `guest_string.h` | The engine's `std::string`, for the three above. |
 | `engine_patch.{h,cpp}`, `diag_bypass.cpp`, `jni_sync_bypass.cpp`, `hot_dispatch.cpp`, `*_sites.inc` | Hash-checked instruction patches to the loaded engine (see Switches). |
 | `fastlibc_blob.h` | Guest-native (ARM32) code built by `native/build_native.py`: `memcpy`/`strcmp`/`malloc`… from `native/fastlibc.c`, and the VFP floating point routines from `native/vfpfloat.c`. These run inside the emulator instead of crossing into the host. Other clang versions produce different (equivalent) code; the checked-in blob is the tested one. |
 
@@ -45,7 +48,15 @@ dynarmic is vendored in `third_party/dynarmic`; its `VENDORED.md` lists the sour
 
 `backup.cpp` serves the launch page's export and import buttons. It calls the engine's own exporters (`Moopad::getSettingsExport`, `getWordExport`, `getReadableWordExport`, `SpaceCompleter::getShortcutsExport`) and hands file text to `ImportationModule::importText`, the path behind the engine's "import from clipboard". It also patches the two import prompts to open at a real point rather than `RoenGL::pagemid()`, whose page size is never set on Android.
 
+`restoreBackup` puts an export back without the import prompt, for a full backup: the text's own payload goes to `Moopad::importSettingsExport` or `SpaceCompleter::importShortcuts`. Words go to `LangEnv::importBinarizedCustomWords`, which still asks "Import N words?" in the keyboard, and then works through them over the following frames.
+
 `field_types.cpp` keeps the board each field gets in the field rules' hands. The engine, written for iOS, switched to URL peck mode by itself whenever the enter key was go, Google, search or Yahoo; one instruction in `Moopad::updateAndMonitorIOSKeyboardTypeChange` now leaves that to the keyboard type the rules send.
+
+### Themes
+
+The engine keeps a dark and a light theme and shows the one for the iOS keyboard appearance its host reports through `ninkeyboard_on_keyboardstyle` (0 dark, 1 light). Nothing reported it on Android. `SoftKeyboard` now sends it before every field, and `NINView` after every engine start, since a fresh engine is back at dark. An idle engine redraws only when it is told of a field again. The engine's own "force dark" and "force light" settings still win over it.
+
+`writeTheme` follows the engine's own steps for USE on a preset, so its theme menus and editor show the same themes. A theme's text is what the engine itself saves; it aborts on anything else, so `Themes.isTheme` checks first. `assets/theme_previews/themes.tsv` identifies the presets by the CRC-32 of that text as read back. Eight have two: the engine fills in a color the preset leaves open when it first draws the theme.
 
 ## Switches
 

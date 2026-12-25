@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -84,21 +86,22 @@ import kotlinx.coroutines.runBlocking
  * The launch page in a technical-drawing style: a fixed drafting grid, hairline
  * frames, monospace labels and numbered sheets. Nothing animates.
  */
-private object Draft {
-    val paper = Color(0xFF0C0F13)
-    val gridMinor = Color(0xFF131920)
-    val gridMajor = Color(0xFF1A222B)
-    val line = Color(0xFF3B4756)
-    val ink = Color(0xFFD8DEE5)
-    val dim = Color(0xFF7D8793)
-    val accent = Color(0xFFF2A93B)  // dimension/callout amber
-    val ok = Color(0xFF79D29A)
-    val warn = Color(0xFFE5695C)
+internal object Draft {
+    var palette by mutableStateOf(Palette.DARK)
+    val paper get() = Color(palette.paper)
+    val gridMinor get() = Color(palette.gridMinor)
+    val gridMajor get() = Color(palette.gridMajor)
+    val line get() = Color(palette.line)
+    val ink get() = Color(palette.ink)
+    val dim get() = Color(palette.dim)
+    val accent get() = Color(palette.accent)
+    val ok get() = Color(palette.ok)
+    val warn get() = Color(palette.warn)
     val mono = FontFamily.Monospace
 }
 
 @Composable
-private fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
+internal fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
                  weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, align: TextAlign? = null) =
     Text(text, color = color, fontSize = size, fontFamily = Draft.mono, letterSpacing = spacing, fontWeight = weight,
         lineHeight = size * 1.4f, modifier = modifier, textAlign = align)
@@ -136,7 +139,7 @@ private fun DrawScope.cornerTicks(color: Color) {
 
 /** A numbered sheet: hairline frame, corner ticks and a header rule. */
 @Composable
-private fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .padding(top = 22.dp)
@@ -159,7 +162,7 @@ private fun Sheet(number: String, title: String, content: @Composable ColumnScop
 
 /** A rectangular outlined button with a monospace label. */
 @Composable
-private fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -176,7 +179,7 @@ private fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean 
 
 /** One choice among several, as a row of boxes; the chosen one is inked in. */
 @Composable
-private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         for (option in options) {
             val on = option == selected
@@ -198,6 +201,34 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
     }
 }
 
+/** A place to type, for the keyboard to open on. */
+@OptIn(ExperimentalMaterial3Api::class)  // text field colors
+@Composable
+internal fun TestField(focus: FocusRequester) {
+    var tryText by rememberSaveable { mutableStateOf("") }
+    OutlinedTextField(
+        value = tryText,
+        onValueChange = { tryText = it },
+        placeholder = { Mono("> type here_", Draft.dim, 14.sp) },
+        textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
+        shape = RoundedCornerShape(0.dp),
+        colors = TextFieldDefaults.outlinedTextFieldColors(
+            cursorColor = Draft.accent,
+            focusedBorderColor = Draft.accent,
+            unfocusedBorderColor = Draft.line,
+            containerColor = Draft.paper,
+        ),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+    )
+}
+
+/** The way back from a page of its own. */
+@Composable
+internal fun BackLabel(back: () -> Unit) {
+    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
+        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
+}
+
 /** Title. */
 @Composable
 private fun Header() {
@@ -206,7 +237,7 @@ private fun Header() {
     }
 }
 
-private const val KEYBOARD_HINT = "The keyboard did not open. Make Keyboard 72 the current keyboard, then try again."
+internal const val KEYBOARD_HINT = "The keyboard did not open. Make Keyboard 72 the current keyboard, then try again."
 
 private fun whenWindowFocused(view: View, action: () -> Unit) {
     if (view.hasWindowFocus()) return action()
@@ -247,8 +278,7 @@ private fun FieldsPage(number: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rules by remember { FieldRules.flow(context) }.collectAsState(initial = FieldRules.defaults())
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
-        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
+    BackLabel(back)
     Sheet(number, "Input fields") {
         for (group in FieldRules.Group.values()) {
             val rule = rules[group] ?: group.default
@@ -294,9 +324,9 @@ private fun FieldsPage(number: String, back: () -> Unit) {
     }
 }
 
-/** The engine's own backups as text files (see [Backups]). */
+/** The engine's own backups as text files (see [Backups]), one part at a time. */
 @Composable
-private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard: () -> Unit) {
+private fun PartBackup(openKeyboard: () -> Unit, closeKeyboard: () -> Unit) {
     val context = LocalContext.current
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -320,6 +350,10 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
         } catch (e: Exception) {
             status = "Could not read the file: ${e.message}"
+            return@rememberLauncherForActivityResult
+        }
+        if (FullBackup.isFullBackup(text)) {
+            status = "That is a full backup. Use RESTORE ALL above."
             return@rememberLauncherForActivityResult
         }
         busy = true
@@ -351,19 +385,34 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
         }
     }
 
+    Mono("ONE PART, AS THE ORIGINAL NINTYPE READS IT", Draft.dim, 10.sp, 1.sp)
+    Spacer(Modifier.height(4.dp))
+    Choice(Backups.Kind.values().toList(), kind, { it.label }) { kind = it }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DraftButton("Export", enabled = !busy, modifier = Modifier.weight(1f)) { export(kind) }
+        DraftButton("Import", enabled = !busy, modifier = Modifier.weight(1f)) {
+            open.launch(arrayOf("text/*", "application/octet-stream"))
+        }
+    }
+    Status(status)
+}
+
+@Composable
+internal fun Status(text: String?) {
+    if (text == null) return
+    Spacer(Modifier.height(10.dp))
+    Mono("> $text", Draft.ink, 12.sp, 0.3.sp)
+}
+
+@Composable
+private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard: () -> Unit) {
     Sheet(number, "Backup and restore") {
-        Choice(Backups.Kind.values().toList(), kind, { it.label }) { kind = it }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DraftButton("Export", enabled = !busy, modifier = Modifier.weight(1f)) { export(kind) }
-            DraftButton("Import", enabled = !busy, filled = true, modifier = Modifier.weight(1f)) {
-                open.launch(arrayOf("text/*", "application/octet-stream"))
-            }
-        }
-        status?.let {
-            Spacer(Modifier.height(10.dp))
-            Mono("> $it", Draft.ink, 12.sp, 0.3.sp)
-        }
+        FullBackupPart(openKeyboard, closeKeyboard)
+        Spacer(Modifier.height(18.dp))
+        WeeklyCopyPart(openKeyboard, closeKeyboard)
+        Spacer(Modifier.height(18.dp))
+        PartBackup(openKeyboard, closeKeyboard)
     }
 }
 
@@ -408,17 +457,27 @@ private fun ThanksSheet(number: String) {
 
 class NINActivity : ComponentActivity() {
 
+    private enum class Page { MAIN, FIELDS, THEMES, CRASHES }
+
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
 
     private fun keyboardSelected() = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         ?.startsWith("$packageName/") == true
 
-    @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)  // keyboard controller, text field colors
+    @OptIn(ExperimentalComposeUiApi::class)  // keyboard controller
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xFF0C0F13.toInt()
-        window.navigationBarColor = 0xFF0C0F13.toInt()
+        // Android starts this screen again when its dark mode changes.
+        Draft.palette = Palette.of(resources.configuration.isNight())
+        window.statusBarColor = Draft.palette.paper
+        window.navigationBarColor = Draft.palette.paper
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !Draft.palette.dark
+            isAppearanceLightNavigationBars = !Draft.palette.dark
+        }
+        CrashReport.install(this)
+        WeeklyCopy.load(this)
 
         setContent {
             var enabled by remember { mutableStateOf(keyboardEnabled()) }
@@ -438,15 +497,26 @@ class NINActivity : ComponentActivity() {
                 }
             }
 
-            MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
+            MaterialTheme(
+                colorScheme = if (Draft.palette.dark) darkColorScheme(background = Draft.paper, surface = Draft.paper)
+                else lightColorScheme(background = Draft.paper, surface = Draft.paper)
+            ) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The input field settings are a page of their own; Back returns.
-                var fieldsPage by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = fieldsPage) { fieldsPage = false }
+                // The input fields, the themes and the crash report are pages of their own; Back returns.
+                var page by rememberSaveable { mutableStateOf(Page.MAIN) }
+                BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
+                val openKeyboard = {
+                    // After a file picker closes, this window regains focus a
+                    // moment later, and a keyboard request before that is dropped.
+                    whenWindowFocused(view) {
+                        tryFocus.requestFocus()
+                        keyboardController?.show()
+                    }
+                }
                 val mainScroll = rememberScrollState()
                 Box(modifier = Modifier.fillMaxSize().background(Draft.paper)) {
-                    if (fieldsPage) {
+                    if (page != Page.MAIN) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -454,7 +524,12 @@ class NINActivity : ComponentActivity() {
                                 .draftingGrid()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
                         ) {
-                            FieldsPage("05") { fieldsPage = false }
+                            when (page) {
+                                Page.FIELDS -> FieldsPage("06") { page = Page.MAIN }
+                                Page.THEMES -> ThemesPage("04", tryFocus, openKeyboard) { page = Page.MAIN }
+                                Page.CRASHES -> CrashPage("07") { page = Page.MAIN }
+                                Page.MAIN -> {}
+                            }
                         }
                     } else Column(
                         modifier = Modifier
@@ -475,38 +550,20 @@ class NINActivity : ComponentActivity() {
                         }
 
                         Sheet("02", "Test") {
-                            var tryText by rememberSaveable { mutableStateOf("") }
-                            OutlinedTextField(
-                                value = tryText,
-                                onValueChange = { tryText = it },
-                                placeholder = { Mono("> type here_", Draft.dim, 14.sp) },
-                                textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
-                                shape = RoundedCornerShape(0.dp),
-                                colors = TextFieldDefaults.outlinedTextFieldColors(
-                                    cursorColor = Draft.accent,
-                                    focusedBorderColor = Draft.accent,
-                                    unfocusedBorderColor = Draft.line,
-                                    containerColor = Draft.paper,
-                                ),
-                                modifier = Modifier.fillMaxWidth().focusRequester(tryFocus),
-                            )
+                            TestField(tryFocus)
                         }
 
-                        val openKeyboard = {
-                            // After a file picker closes, this window regains focus a
-                            // moment later, and a keyboard request before that is dropped.
-                            whenWindowFocused(view) {
-                                tryFocus.requestFocus()
-                                keyboardController?.show()
-                            }
-                        }
                         BackupSheet("03", openKeyboard, closeKeyboard = { keyboardController?.hide() })
 
-                        ExtrasSheet("04", openKeyboard)
+                        ThemesSheet("04") { page = Page.THEMES }
 
-                        FieldSheet("05") { fieldsPage = true }
+                        ExtrasSheet("05", openKeyboard)
 
-                        ThanksSheet("06")
+                        FieldSheet("06") { page = Page.FIELDS }
+
+                        CrashSheet("07") { page = Page.CRASHES }
+
+                        ThanksSheet("08")
                     }
                 }
             }

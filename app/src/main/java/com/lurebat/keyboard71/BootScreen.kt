@@ -36,6 +36,7 @@ class BootScreen(context: Context) : View(context) {
     private var elapsedMs = 0
     private var ready = false
     private var watching = false
+    private var palette = Palette.DARK
 
     init {
         visibility = GONE
@@ -48,6 +49,7 @@ class BootScreen(context: Context) : View(context) {
         next = 0
         elapsedMs = 0
         ready = false
+        palette = Palette.of(dark = Themes.slot(context) == Themes.Slot.DARK)
         animate().cancel()
         alpha = 1f
         visibility = VISIBLE
@@ -108,7 +110,7 @@ class BootScreen(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent) = watching
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(PAPER)
+        canvas.drawColor(palette.paper)
         drawGrid(canvas)
         val pad = 14 * density
         val lineHeight = text.fontSpacing * 1.2f
@@ -128,11 +130,11 @@ class BootScreen(context: Context) : View(context) {
             when (line.kind) {
                 'S' -> drawStep(canvas, line, pad, y, w - pad, blink && line === currentStep)
                 'I' -> {
-                    text.color = DIM
+                    text.color = palette.dim
                     canvas.drawText("  + ${line.text}", pad, y, text)
                 }
                 'R' -> {
-                    text.color = OK
+                    text.color = palette.ok
                     canvas.drawText("> ${line.text}", pad, y, text)
                 }
                 else -> drawAnsi(canvas, line.text, pad + text.measureText("  "), y)
@@ -145,19 +147,19 @@ class BootScreen(context: Context) : View(context) {
 
     private fun drawStep(canvas: Canvas, line: Line, left: Float, y: Float, right: Float, cursor: Boolean) {
         val label = "> ${line.text} "
-        text.color = INK
+        text.color = palette.ink
         canvas.drawText(label, left, y, text)
         val labelWidth = text.measureText(label)
         if (line.doneMs >= 0) {
             val result = " [OK] %.2fs".format((line.doneMs - line.ms) / 1000f)
             val resultWidth = text.measureText(result)
             val dots = ((right - left - labelWidth - resultWidth) / text.measureText(".")).toInt()
-            text.color = DIM
+            text.color = palette.dim
             canvas.drawText(".".repeat(dots.coerceAtLeast(0)), left + labelWidth, y, text)
-            text.color = OK
+            text.color = palette.ok
             canvas.drawText(result, right - resultWidth, y, text)
         } else if (cursor && !ready) {
-            text.color = ACCENT
+            text.color = palette.accent
             canvas.drawText("█", left + labelWidth, y, text)
         }
     }
@@ -165,7 +167,7 @@ class BootScreen(context: Context) : View(context) {
     /** Draws a line of the engine's log in its own colors (ANSI 256-color escapes). */
     private fun drawAnsi(canvas: Canvas, s: String, left: Float, y: Float) {
         var x = left
-        var color = ENGINE_DEFAULT
+        var color = palette.engineLog
         var i = 0
         val run = StringBuilder()
         fun flush() {
@@ -183,8 +185,8 @@ class BootScreen(context: Context) : View(context) {
                 if (end < 0) break
                 flush()
                 val codes = s.substring(i + 2, end).split(';').mapNotNull { it.toIntOrNull() }
-                if (codes.isEmpty() || codes[0] == 0) color = ENGINE_DEFAULT
-                if (codes.size >= 3 && codes[0] == 38 && codes[1] == 5) color = xterm256(codes[2])
+                if (codes.isEmpty() || codes[0] == 0) color = palette.engineLog
+                if (codes.size >= 3 && codes[0] == 38 && codes[1] == 5) color = xterm256(codes[2], palette)
                 i = end + 1
                 continue
             }
@@ -202,10 +204,10 @@ class BootScreen(context: Context) : View(context) {
         val barRight = right - labelWidth - 10 * density
         val barHeight = 8 * density
         paint.style = Paint.Style.FILL
-        paint.color = ACCENT
+        paint.color = palette.accent
         canvas.drawRect(left, top, left + (barRight - left) * progress, top + barHeight, paint)
         paint.style = Paint.Style.STROKE
-        paint.color = LINE
+        paint.color = palette.line
         paint.strokeWidth = 1f
         canvas.drawRect(left, top, barRight, top + barHeight, paint)
         // Ticks every 10%, longer at 0, 50 and 100%.
@@ -215,7 +217,7 @@ class BootScreen(context: Context) : View(context) {
             canvas.drawLine(x, top + barHeight, x, top + barHeight + length, paint)
         }
         paint.style = Paint.Style.FILL
-        text.color = if (ready) OK else INK
+        text.color = if (ready) palette.ok else palette.ink
         canvas.drawText(label, right - labelWidth, top + barHeight / 2 - (text.ascent() + text.descent()) / 2, text)
     }
 
@@ -225,14 +227,14 @@ class BootScreen(context: Context) : View(context) {
         var i = 0
         var x = 0f
         while (x < width) {
-            paint.color = if (i++ % 5 == 0) GRID_MAJOR else GRID_MINOR
+            paint.color = if (i++ % 5 == 0) palette.gridMajor else palette.gridMinor
             canvas.drawLine(x, 0f, x, height.toFloat(), paint)
             x += minor
         }
         i = 0
         var y = 0f
         while (y < height) {
-            paint.color = if (i++ % 5 == 0) GRID_MAJOR else GRID_MINOR
+            paint.color = if (i++ % 5 == 0) palette.gridMajor else palette.gridMinor
             canvas.drawLine(0f, y, width.toFloat(), y, paint)
             y += minor
         }
@@ -247,36 +249,29 @@ class BootScreen(context: Context) : View(context) {
         const val DEFAULT_ESTIMATE_MS = 2000
         // NINLib.engineStage (ninlib_exports.cpp)
         const val STAGE_READY = 6
-        // The launch page's colors (NINActivity.kt)
-        const val PAPER = 0xFF0C0F13.toInt()
-        const val GRID_MINOR = 0xFF131920.toInt()
-        const val GRID_MAJOR = 0xFF1A222B.toInt()
-        const val LINE = 0xFF3B4756.toInt()
-        const val INK = 0xFFD8DEE5.toInt()
-        const val DIM = 0xFF7D8793.toInt()
-        const val ACCENT = 0xFFF2A93B.toInt()
-        const val OK = 0xFF79D29A.toInt()
-        const val ENGINE_DEFAULT = 0xFFA9B2BC.toInt()
-
         private val BASIC = intArrayOf(
             0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0,
             0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff,
         )
         private val LEVELS = intArrayOf(0, 95, 135, 175, 215, 255)
 
-        /** An xterm 256-color index as a color, dark ones lifted to read on the paper. */
-        fun xterm256(index: Int): Int {
+        /** An xterm 256-color index as a color, lifted or lowered to read on the paper. */
+        fun xterm256(index: Int, palette: Palette): Int {
             val rgb = when (index) {
                 in 0..15 -> BASIC[index]
                 in 16..231 -> (index - 16).let { LEVELS[it / 36] shl 16 or (LEVELS[it / 6 % 6] shl 8) or LEVELS[it % 6] }
                 in 232..255 -> (8 + 10 * (index - 232)).let { it shl 16 or (it shl 8) or it }
-                else -> return ENGINE_DEFAULT
+                else -> return palette.engineLog
             }
             var r = rgb shr 16 and 0xff
             var g = rgb shr 8 and 0xff
             var b = rgb and 0xff
-            val lift = (110 - maxOf(r, g, b)).coerceAtLeast(0)
-            r += lift; g += lift; b += lift
+            if (palette.dark) {
+                val lift = (110 - maxOf(r, g, b)).coerceAtLeast(0)
+                r += lift; g += lift; b += lift
+            } else {
+                r = r * 3 / 5; g = g * 3 / 5; b = b * 3 / 5
+            }
             return (0xff shl 24) or (r shl 16) or (g shl 8) or b
         }
     }

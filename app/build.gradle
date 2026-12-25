@@ -37,8 +37,8 @@ android {
         manifestPlaceholders = [appLabel: findProperty('nin.appLabel') ?: 'Keyboard 72']
         minSdkVersion 24
         targetSdkVersion 33
-        versionCode 701
-        versionName "72.0.1"
+        versionCode 702
+        versionName "72.1.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

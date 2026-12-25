@@ -45,6 +45,18 @@ Thanks for a great keyboard jormy!
 - When Android takes the keyboard's OpenGL context away, the engine restarts in place (about as long as a first
   start) instead of the app closing
 
+### 72.1.0
+
+- Themes: pick one of the engine's 27 themes for light mode and one for dark, and the keyboard follows Android
+  (or stays light or dark). A theme you made in the engine's editor is kept and can be put back
+- The launch page has a light version, and follows Android too
+- Full backup: settings, shortcuts, learned words, both themes and the launch page's settings in one file. The
+  separate exports are as before, and still the ones the original Nintype reads
+- Weekly copy: the same file, written to a folder you choose, once a week while the keyboard is open. The newest
+  four are kept, and a new copy is read back before an old one goes
+- Crash report: why Android says the keyboard last stopped, to save or share. It has no typed text, learned words
+  or field contents, and stays on the phone unless you send it
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

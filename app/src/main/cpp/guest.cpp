@@ -8,6 +8,7 @@
 #include <sys/mman.h>
 
 #include "boot_log.h"
+#include "crash_note.h"
 #include "fastlibc_blob.h"
 #include "log.h"
 
@@ -89,7 +90,9 @@ void Guest::writeTrap(uint32_t address, uint32_t number) {
 
 void Guest::fatal(const std::string& what) {
   NIN_LOGE("FATAL: %s", what.c_str());
-  if (depth_ > 0) logGuestBacktrace();
+  // First without the backtrace, in case making that fails.
+  writeCrashNote(what + "\n");
+  if (depth_ > 0) writeCrashNote(what + "\n" + logGuestBacktrace());
   std::abort();
 }
 
@@ -97,9 +100,11 @@ void Guest::fatal(const std::string& what) {
 // for words that look like return addresses: inside the engine's code and
 // right after a call instruction (ARM BL/BLX, Thumb BL/BLX). A heuristic (stale
 // frames can show up), but enough to place a crash in a device log.
-void Guest::logGuestBacktrace() {
+// Returns what it logged.
+std::string Guest::logGuestBacktrace() {
   uint32_t sp = reg(kSP);
   NIN_LOGE("  pc %s | lr %s | sp %#x", symbolize(reg(kPC)).c_str(), symbolize(reg(kLR)).c_str(), sp);
+  std::string lines = "pc " + symbolize(reg(kPC)) + "\nlr " + symbolize(reg(kLR)) + "\n";
   int shown = 0;
   for (uint32_t a = sp; a < sp + 4096 && a + 4 <= kStack + kStackSize && shown < 16; a += 4) {
     if (a < kStack) continue;
@@ -115,8 +120,12 @@ void Guest::logGuestBacktrace() {
       call = (insn & 0x0f000000) == 0x0b000000 || (insn & 0xfe000000) == 0xfa000000 ||
              (insn & 0x0ffffff0) == 0x012fff30;
     }
-    if (call) NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str()), shown++;
+    if (!call) continue;
+    NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str());
+    lines += "stack " + symbolize(w) + "\n";
+    shown++;
   }
+  return lines;
 }
 
 std::string Guest::stdstring(uint32_t obj) const {

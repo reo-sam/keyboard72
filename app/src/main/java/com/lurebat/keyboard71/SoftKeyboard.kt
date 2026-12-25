@@ -58,6 +58,7 @@ class SoftKeyboard : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         keyboard = this
+        CrashReport.install(this)
         window.window?.addFlags(
             WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
@@ -75,9 +76,26 @@ class SoftKeyboard : InputMethodService() {
         // Field behavior from the launch page, kept current while the keyboard runs.
         FieldRules.current = runBlocking { FieldRules.flow(this@SoftKeyboard).first() }
         rulesScope.launch { FieldRules.flow(this@SoftKeyboard).collect { FieldRules.current = it } }
+        WeeklyCopy.load(this)
+        runBlocking { Themes.load(this@SoftKeyboard) }
+        rulesScope.launch {
+            Themes.flow(this@SoftKeyboard).collect {
+                if (it == Themes.mode) return@collect
+                Themes.mode = it
+                showAppearance()
+            }
+        }
     }
 
     private val rulesScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val weeklyCopy by lazy { WeeklyCopy.Watch(this) }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        CrashReport.setPlace(this, null)
+        weeklyCopy.stop()
+    }
 
     override fun onDestroy() {
         rulesScope.cancel()
@@ -142,6 +160,7 @@ class SoftKeyboard : InputMethodService() {
         super.onStartInputView(attribute, restarting)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !restarting) inlineStrip.clear()
         bootScreen?.watch()
+        CrashReport.setPlace(this, attribute.packageName)
 
         Log.d("SoftKeyboard",
             "------------ jormoust Editor Info : ${attribute.packageName} | ${attribute.fieldName}|${attribute.inputType}"
@@ -152,6 +171,8 @@ class SoftKeyboard : InputMethodService() {
             attribute.packageName, attribute.fieldName, field.mode, field.keyboardType, field.returnKeyType,
         )
         lastFieldChange = fieldChange
+        // Android restarts the input view when dark mode changes, so this keeps up with it.
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
         doTextEvent(fieldChange)
 
         val initialBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextBeforeCursor(1000, 0) else currentInputConnection?.getTextBeforeCursor(1000, 0)
@@ -165,6 +186,7 @@ class SoftKeyboard : InputMethodService() {
 
         mainHandler.removeCallbacks(surfaceCheck)
         mainHandler.postDelayed(surfaceCheck, SURFACE_CHECK_DELAY_MS)
+        weeklyCopy.start()
     }
 
     // Showing the keyboard again shortly after hiding it (seen on recent Android versions) can
@@ -180,6 +202,13 @@ class SoftKeyboard : InputMethodService() {
         lastFieldChange?.let { doTextEvent(it) }
         textSyncController.onEngineRestart(currentInputConnection, ::doTextEvent)
     }
+
+    /** Shows the theme for the current appearance now. An idle engine redraws only when told of the field again. */
+    fun showAppearance() {
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
+        if (isInputViewShown) resendField()
+    }
+
     private var surfaceRecoveries = 0
     private val surfaceCheck = Runnable { restoreLostSurface() }
 
@@ -224,6 +253,8 @@ class SoftKeyboard : InputMethodService() {
             }
             try {
                 when (event) {
+                    is TextBoxEvent.Appearance -> NINLib.setAppearance(event.slot.ordinal)
+
                     is TextBoxEvent.AppFieldChange -> {
                         NINLib.setFieldTypes(event.keyboardType, event.returnKeyType)
                         onChangeAppOrTextbox(event.packageName, event.field, event.mode)
