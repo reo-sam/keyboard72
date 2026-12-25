@@ -152,7 +152,7 @@ class Guest : public CpuHost {
  private:
   void onImport(uint32_t index);
   void installKuser();
-  void logGuestBacktrace();
+  std::string logGuestBacktrace();
   void writeTrap(uint32_t address, uint32_t number);
   struct SymbolRange { uint32_t begin, end; std::string name; };
   const SymbolRange* findSymbol(uint32_t addr) const;

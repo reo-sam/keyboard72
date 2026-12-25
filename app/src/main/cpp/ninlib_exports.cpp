@@ -23,8 +23,10 @@
 #include "android_java.h"
 #include "backup.h"
 #include "boot_log.h"
+#include "crash_note.h"
 #include "engine.h"
 #include "log.h"
+#include "themes.h"
 
 namespace {
 
@@ -131,6 +133,18 @@ uint32_t bits(float f) {
 }
 
 bool g_synced = false;
+
+std::string bytesOf(JNIEnv* env, jbyteArray array) {
+  std::string bytes(size_t(env->GetArrayLength(array)), '\0');
+  env->GetByteArrayRegion(array, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  return bytes;
+}
+
+jbyteArray byteArray(JNIEnv* env, const std::string& bytes) {
+  jbyteArray out = env->NewByteArray(jsize(bytes.size()));
+  env->SetByteArrayRegion(out, 0, jsize(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+  return out;
+}
 
 
 double monotonicMs() {
@@ -269,6 +283,11 @@ JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_bootLog(JNIEnv* env, jcla
   return out;
 }
 
+// The file for the shim's own crash note (crash_note.h). No engine needed.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setCrashNoteFile(JNIEnv* env, jclass, jbyteArray path) {
+  nin::setCrashNoteFile(bytesOf(env, path));
+}
+
 // Start-up progress (Stage above). No locks: polled from the UI thread.
 JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_engineStage(JNIEnv*, jclass) { return g_stage.load(); }
 
@@ -294,9 +313,31 @@ JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_backupExport(JNIEnv* env,
 
 JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupImport(JNIEnv* env, jclass cls, jbyteArray text) {
   Entry e(env, cls);
-  std::string bytes(size_t(env->GetArrayLength(text)), '\0');
-  env->GetByteArrayRegion(text, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
-  return nin::importBackup(*g_engine, bytes);
+  return nin::importBackup(*g_engine, bytesOf(env, text));
+}
+
+JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupRestore(JNIEnv* env, jclass cls, jbyteArray text) {
+  Entry e(env, cls);
+  return nin::restoreBackup(*g_engine, bytesOf(env, text));
+}
+
+// Themes (not part of the original API); see themes.h. Appearance and slot:
+// 0 dark, 1 light. All on the GL thread.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setAppearance(JNIEnv* env, jclass cls, jint appearance) {
+  Entry e(env, cls);
+  nin::setAppearance(*g_engine, nin::ThemeSlot(appearance));
+}
+
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_writeTheme(JNIEnv* env, jclass cls, jint slot, jbyteArray text) {
+  Entry e(env, cls);
+  return nin::writeTheme(*g_engine, nin::ThemeSlot(slot), bytesOf(env, text));
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_readTheme(JNIEnv* env, jclass cls, jint slot) {
+  Entry e(env, cls);
+  std::string text;
+  if (!nin::readTheme(*g_engine, nin::ThemeSlot(slot), text)) return nullptr;
+  return byteArray(env, text);
 }
 
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_memTestStep(JNIEnv* env, jclass cls) {

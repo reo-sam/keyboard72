@@ -1,11 +1,11 @@
 #include "backup.h"
 
-#include <cstring>
 #include <vector>
 
 #include "engine.h"
 #include "engine_patch.h"
 #include "guest.h"
+#include "guest_string.h"
 #include "log.h"
 
 namespace nin {
@@ -16,36 +16,7 @@ namespace {
 // SpaceCompleter (ServerMode::handleExportRPC).
 constexpr uint32_t kImportationModule = 0x8b60;
 constexpr uint32_t kSpaceCompleter = 0x24028;
-
-uint32_t moopad(Guest& g) {
-  uint32_t global = g.symbol("_ZN5Emkey13_globalmoopadE");
-  return global ? g.r32(global) : 0;
-}
-
-// The engine's libstdc++ std::string is copy-on-write: the object holds a
-// pointer to the characters, preceded by length, capacity and refcount words.
-std::string readString(Guest& g, uint32_t chars) { return std::string(g.cstr(chars), g.r32(chars - 12)); }
-
-uint32_t makeString(Guest& g, const std::string& s) {
-  const uint32_t n = uint32_t(s.size());
-  uint32_t rep = g.malloc(12 + n + 1);
-  g.w32(rep, n);
-  g.w32(rep + 4, n);
-  g.w32(rep + 8, 0);  // one owner
-  std::memcpy(g.host(rep + 12), s.data(), n);
-  g.w8(rep + 12 + n, 0);
-  return rep + 12;
-}
-
-// _Rep::_M_dispose: drop one reference, free the last. Empty strings share a
-// static representation and are never freed.
-void releaseString(Guest& g, uint32_t chars) {
-  const uint32_t rep = chars - 12;
-  if (g.r32(rep) == 0 && g.r32(rep + 4) == 0) return;
-  const int32_t refs = int32_t(g.r32(rep + 8));
-  if (refs <= 0) g.free(rep);
-  else g.w32(rep + 8, uint32_t(refs - 1));
-}
+constexpr uint32_t kLangEnv = 0x21608;  // the import prompt's USE DATA callback
 
 // Placement of the import prompts. promptOpenAccessImportation and
 // promptReadableAccessImportation open their SlideMenu at (-1000, -1000), which
@@ -112,6 +83,78 @@ int importBackup(Engine& e, const std::string& text) {
   g.free(holder);
   NIN_LOGI("backup import: %s (%zu bytes)", result ? "handed to the engine" : "not an export", text.size());
   return result;
+}
+
+namespace {
+
+// An export is "(#(#(#(MAGlCIAN:<n>:<time>)#)#)#)", n lines "(#(#(#(<i>:<hex>)#)#)#)"
+// numbered from 0, and a last line like the first. Returns the bytes the lines
+// hold, empty if one is missing or damaged.
+std::string exportPayload(const std::string& text) {
+  static const std::string kBegin = "(#(#(#(", kEnd = ")#)#)#)", kFirst = "MAGlCIAN:";
+  std::string count, bytes, hex;
+  int next = 0;
+  for (size_t at = text.find(kBegin); at != std::string::npos; at = text.find(kBegin, at)) {
+    at += kBegin.size();
+    const size_t colon = text.find(':', at), end = text.find(kEnd, at);
+    if (colon == std::string::npos || end == std::string::npos || colon > end) return {};
+    if (count.empty()) {
+      if (text.compare(at, kFirst.size(), kFirst) != 0) return {};
+      count = text.substr(colon + 1, text.find(':', colon + 1) - colon - 1);
+    } else if (count == std::to_string(next)) {
+      break;  // the last line
+    } else {
+      if (text.compare(at, colon - at, std::to_string(next++)) != 0) return {};
+      hex.append(text, colon + 1, end - colon - 1);
+    }
+    at = end;
+  }
+  if (count != std::to_string(next) || hex.size() % 2) return {};
+  const auto digit = [](char c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+  };
+  for (size_t i = 0; i < hex.size(); i += 2) {
+    const int high = digit(hex[i]), low = digit(hex[i + 1]);
+    if (high < 0 || low < 0) return {};
+    bytes += char(high * 16 + low);
+  }
+  return bytes;
+}
+
+}  // namespace
+
+int restoreBackup(Engine& e, const std::string& text) {
+  Guest& g = e.guest();
+  const uint32_t m = moopad(g);
+  if (!m) return -1;
+  const std::string payload = exportPayload(text);
+  if (payload.empty()) return 0;
+  // Emkey::OpenAccessBypass: the export's type at 0, its date, its data at 12.
+  // The engine only makes these on its stack; this one is never freed (under
+  // 100 bytes and two strings a restore).
+  const uint32_t box = g.malloc(128);
+  GuestString bytes(g, payload);
+  e.callExport("_ZN5Emkey16OpenAccessBypassC1Ev", {box});
+  if (!(e.callExport("_ZN5Emkey16OpenAccessBypass10loadBinaryERKSs", {box, bytes.address()}) & 0xff)) return 0;
+  const std::string type = readString(g, g.r32(box));
+  const uint32_t data = box + 12;
+  if (type == "settings") {
+    e.callExport("_ZN5Emkey6Moopad20importSettingsExportERKSs", {m, data});
+  } else if (type == "spacecomp") {
+    e.callExport("_ZN5Emkey14SpaceCompleter15importShortcutsERKSs", {m + kSpaceCompleter, data});
+  } else if (type == "words") {
+    const uint32_t view = g.malloc(64), words = g.malloc(4);  // Shing::StringR, std::string
+    e.callExport("_ZN5Shing7StringRC1ERKSs", {view, data});
+    e.callExport("_ZN5Shing19lzdecompress_stringERKNS_7StringRE", {words, view});
+    e.callExport("_ZN5Emkey7LangEnv26importBinarizedCustomWordsERKSs", {m + kLangEnv, words});
+    releaseString(g, g.r32(words));
+    g.free(words);
+    g.free(view);
+  } else {
+    return 0;
+  }
+  NIN_LOGI("backup restored: %s (%zu bytes)", type.c_str(), payload.size());
+  return 1;
 }
 
 }  // namespace nin

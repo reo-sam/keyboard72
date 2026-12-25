@@ -70,4 +70,18 @@ public class NINLib {
     public static native byte[] backupExport(int kind);
 
     public static native int backupImport(byte[] text);
+
+    // The same without the engine's question (see FullBackup).
+    public static native int backupRestore(byte[] text);
+
+    // Keyboard 72: where to write down why the engine stopped the app (see CrashReport).
+    public static native void setCrashNoteFile(byte[] path);
+
+    // Keyboard 72 themes (see Themes): which of the engine's two themes shows
+    // (0 dark, 1 light), and each one as text.
+    public static native void setAppearance(int appearance);
+
+    public static native boolean writeTheme(int slot, byte[] text);
+
+    public static native byte[] readTheme(int slot);
 }

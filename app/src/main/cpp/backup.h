@@ -22,6 +22,12 @@ bool exportBackup(Engine& e, int kind, std::string& out);
 // 0 when the text is not an export, -1 when the keyboard is not initialized.
 int importBackup(Engine& e, const std::string& text);
 
+// Takes one export back in without the engine's question, for a full backup that
+// the launch page has asked about once: what USE DATA does in that prompt.
+// Learned words are merged a few at a time over the next frames, as there. Same
+// results as importBackup; 0 also for an export that is damaged.
+int restoreBackup(Engine& e, const std::string& text);
+
 // Boot-time engine patch (hash-guarded): the import prompts open at a fixed
 // point that the engine keeps on the keyboard, instead of at its page middle,
 // which is unset on Android and put them partly off a short keyboard.
