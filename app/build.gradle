@@ -30,11 +30,15 @@ android {
     }
     defaultConfig {
         compileSdk 33
-        applicationId 'local.keyboard72'
+        // An app only updates over one signed with the same key. A build with another
+        // key can be installed beside it instead, under its own id and name:
+        // -Pnin.applicationId=local.keyboard72.fixed "-Pnin.appLabel=Keyboard 72 (fixed)"
+        applicationId findProperty('nin.applicationId') ?: 'local.keyboard72'
+        manifestPlaceholders = [appLabel: findProperty('nin.appLabel') ?: 'Keyboard 72']
         minSdkVersion 24
         targetSdkVersion 33
-        versionCode 700
-        versionName "72.0.0"
+        versionCode 701
+        versionName "72.0.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

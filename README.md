@@ -37,6 +37,14 @@ Thanks for a great keyboard jormy!
   if it freezes (which it shouldn't) you can reset easily
 - New settings page and icon
 
+### 72.0.1
+
+- Text tracking rewritten (by [srwi](https://github.com/srwi/keyboard72), with changes): the keyboard asks the
+  app for the text around the cursor each time instead of keeping its own copy. The copy went stale when an app
+  changed its text, and crashed the keyboard
+- When Android takes the keyboard's OpenGL context away, the engine restarts in place (about as long as a first
+  start) instead of the app closing
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
