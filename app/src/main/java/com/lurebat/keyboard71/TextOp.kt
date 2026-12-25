@@ -16,7 +16,10 @@ enum class TextOpType {
 sealed class TextOp {
     data class MuCommand(val command: String, val arg1: String? = null, val arg2: String? = null, val arg3: String? = null) : TextOp()
     object RequestSelection : TextOp()
-    data class SetSelection(val start: Int, val end: Int, val fromStart: Boolean, val signal: Boolean) : TextOp()
+    data class SetSelection(val start: Int, val end: Int, val fromStart: Boolean, val signal: Boolean) : TextOp() {
+        /** The engine's "as far forward as possible" (the retype view's >> button). */
+        val isJumpForward get() = start == 5000 && end == 5000 && !fromStart
+    }
 
     data class DragCursorUp(val releasedDirection: Int) : TextOp()
 

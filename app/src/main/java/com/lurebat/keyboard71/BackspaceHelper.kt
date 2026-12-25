@@ -1,0 +1,60 @@
+package com.lurebat.keyboard71
+
+import java.text.BreakIterator
+
+/**
+ * How much text before the cursor each kind of backspace removes, in UTF-16 units.
+ *
+ * The engine has its own version of this (NINLib.processBackspaceAllowance), but
+ * it can only be asked under the engine's lock, i.e. by making the UI thread wait
+ * for the frame being drawn, or for the engine to start. So the rules are kept
+ * here. They follow the engine's, except that a word is what [BreakIterator]
+ * calls one, which also works for scripts the engine doesn't know.
+ */
+object BackspaceHelper {
+
+    /**
+     * [mode] is null for the backspace key: a tap removes the word the cursor is
+     * at the end of, or else one character; a slide ([singleCharacterMode])
+     * removes characters one by one. The other modes ignore [singleCharacterMode].
+     */
+    fun charsToDelete(before: String, mode: String?, singleCharacterMode: Boolean): Int = when {
+        before.isEmpty() -> 0
+        mode.isNullOrEmpty() -> if (singleCharacterMode) codePoints(before, 1) else wordOrCharacter(before)
+        mode == "C" || mode == ". " -> 0
+        mode == "S" -> fromLast(before, SENTENCE_ENDS)
+        mode == "L" -> fromLast(before, LINE_ENDS)
+        mode == "emjf" -> wordAndSpaceAfter(before)
+        mode.startsWith("X:") -> codePoints(before, mode.substring(2).toIntOrNull() ?: 1)
+        else -> codePoints(before, 1)
+    }
+
+    private val SENTENCE_ENDS = charArrayOf('.', ',', '!', '?', '\n')
+    private val LINE_ENDS = charArrayOf('\n')
+
+    private fun codePoints(text: String, count: Int): Int {
+        val available = text.codePointCount(0, text.length)
+        return text.length - text.offsetByCodePoints(text.length, -count.coerceIn(0, available))
+    }
+
+    /** From the last of [ends], itself included, or everything if there is none. */
+    private fun fromLast(text: String, ends: CharArray): Int = text.length - maxOf(0, text.lastIndexOfAny(ends))
+
+    private fun wordOrCharacter(text: String): Int {
+        val length = lastSegment(text, text.length)
+        return if (text.substring(text.length - length).isBlank()) codePoints(text, 1) else length
+    }
+
+    private fun wordAndSpaceAfter(text: String): Int {
+        val word = text.trimEnd()
+        return text.length - word.length + if (word.isEmpty()) 0 else lastSegment(word, word.length)
+    }
+
+    /** Length of the word, emoji, space or punctuation mark that ends at [end]. */
+    private fun lastSegment(text: String, end: Int): Int {
+        val words = BreakIterator.getWordInstance()
+        words.setText(text)
+        val start = words.preceding(end)
+        return if (start == BreakIterator.DONE) end else end - start
+    }
+}

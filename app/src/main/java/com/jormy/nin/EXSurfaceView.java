@@ -1,6 +1,7 @@
 package com.jormy.nin;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.SurfaceHolder;
@@ -21,6 +22,12 @@ import javax.microedition.khronos.opengles.GL10;
 public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback {
     private static final String TAG = "EXSurfaceView";
     private static final GLThreadManager sGLThreadManager = new GLThreadManager();
+    private static final int EGL_CONTEXT_LOST = 12302;
+    // A failure in the render loop starts it over with a new context. If it keeps
+    // failing the app crashes, and Android starts it afresh.
+    private static final int MAX_FAILURES = 5;
+    private static final long FAILURE_WINDOW_MS = 30000;
+    private static final long RETRY_DELAY_MS = 200;
     private boolean mDetached;
     private EGLConfigChooser mEGLConfigChooser;
     private int mEGLContextClientVersion;
@@ -417,7 +424,11 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                 }
                 return false;
             } else if (!this.mEgl.eglMakeCurrent(this.mEglDisplay, this.mEglSurface, this.mEglSurface, this.mEglContext)) {
-                logEglErrorAsWarning("EGLHelper", "eglMakeCurrent", this.mEgl.eglGetError());
+                int error = this.mEgl.eglGetError();
+                if (error == EGL_CONTEXT_LOST || error == EGL10.EGL_BAD_CONTEXT) {
+                    throwEglException("eglMakeCurrent", error);  // no new surface would help
+                }
+                logEglErrorAsWarning("EGLHelper", "eglMakeCurrent", error);
                 return false;
             } else {
                 return true;
@@ -510,6 +521,8 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         private int mHeight = 0;
         private boolean mRequestRender = true;
         private int mRenderMode = 1;
+        private int mFailures;
+        private long mFirstFailureMs;
 
         GLThread(WeakReference<EXSurfaceView> EXSurfaceViewWeakRef) {
             this.mEXSurfaceViewWeakRef = EXSurfaceViewWeakRef;
@@ -549,7 +562,6 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
             boolean createEglContext = false;
             boolean createEglSurface = false;
             boolean createGlInterface = false;
-            boolean lostEglContext = false;
             boolean sizeChanged = false;
             boolean wantRenderNotification = false;
             boolean doRenderNotification = false;
@@ -573,11 +585,6 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                                 stopEglContextLocked();
                                 this.mShouldReleaseEglContext = false;
                                 askedToReleaseEglContext = true;
-                            }
-                            if (lostEglContext) {
-                                stopEglSurfaceLocked();
-                                stopEglContextLocked();
-                                lostEglContext = false;
                             }
                             if (pausing && this.mHaveEglSurface) {
                                 stopEglSurfaceLocked();
@@ -669,6 +676,7 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                                     this.mSurfaceIsBad = true;
                                     EXSurfaceView.sGLThreadManager.notifyAll();
                                 }
+                                continue;  // nothing to draw on until there is a new surface
                             }
                         }
                         if (createGlInterface) {
@@ -698,9 +706,8 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                         switch (swapError) {
                             case 12288:
                                 break;
-                            case 12302:
-                                lostEglContext = true;
-                                break;
+                            case EGL_CONTEXT_LOST:
+                                EglHelper.throwEglException("eglSwapBuffers", swapError);
                             default:
                                 EglHelper.logEglErrorAsWarning("GLThread", "eglSwapBuffers", swapError);
                                 synchronized (EXSurfaceView.sGLThreadManager) {
@@ -713,24 +720,38 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                             doRenderNotification = true;
                         }
                     }
-                } catch (Throwable ex) {
-                    try {
-                        Utils.prin("EXSurfaceView Got exception... : " + ex.toString());
-                        ex.printStackTrace();
-                        synchronized (EXSurfaceView.sGLThreadManager) {
-                            stopEglSurfaceLocked();
-                            stopEglContextLocked();
-                            return;
+                } catch (RuntimeException e) {
+                    // Android took the context away, would not give one, or the frame
+                    // failed. Start over with a new context; the renderer hears of it
+                    // in onSurfaceCreated and onSurfaceChanged.
+                    Log.e(TAG, "render loop failed", e);
+                    synchronized (EXSurfaceView.sGLThreadManager) {
+                        stopEglSurfaceLocked();
+                        stopEglContextLocked();
+                        if (failedTooOften()) {
+                            throw e;
                         }
-                    } catch (Throwable th) {
-                        synchronized (EXSurfaceView.sGLThreadManager) {
-                            stopEglSurfaceLocked();
-                            stopEglContextLocked();
-                            throw th;
-                        }
+                        createEglContext = false;
+                        createEglSurface = false;
+                        createGlInterface = false;
+                        event = null;
+                        EXSurfaceView.sGLThreadManager.wait(RETRY_DELAY_MS);
                     }
                 }
             }
+            synchronized (EXSurfaceView.sGLThreadManager) {
+                stopEglSurfaceLocked();
+                stopEglContextLocked();
+            }
+        }
+
+        private boolean failedTooOften() {
+            long now = SystemClock.uptimeMillis();
+            if (this.mFailures == 0 || now - this.mFirstFailureMs > FAILURE_WINDOW_MS) {
+                this.mFailures = 0;
+                this.mFirstFailureMs = now;
+            }
+            return ++this.mFailures >= MAX_FAILURES;
         }
 
         public boolean ableToDraw() {
@@ -845,9 +866,6 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         }
 
         public void requestExitAndWait() {
-            Thread.currentThread();
-            Thread.dumpStack();
-            System.exit(1);
             synchronized (EXSurfaceView.sGLThreadManager) {
                 this.mShouldExit = true;
                 EXSurfaceView.sGLThreadManager.notifyAll();
