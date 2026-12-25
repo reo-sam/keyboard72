@@ -45,6 +45,16 @@ Thanks for a great keyboard jormy!
 - When Android takes the keyboard's OpenGL context away, the engine restarts in place (about as long as a first
   start) instead of the app closing
 
+### 72.0.2
+
+Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67), fitted to this app:
+
+- Emoji are drawn in color with the phone's own emoji font, on the emoji board and everywhere else in the keyboard
+- The emoji board lists newer emoji, as far as the phone can draw them
+- Flags, families and skin tones stay whole in the recent emoji, and backspace removes them whole
+- The engine starts in the background when the keyboard service does, with the code it needed last time
+- Less work per frame and touch in the emulator, and next to none while the keyboard is open but not used
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
