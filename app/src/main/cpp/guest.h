@@ -104,7 +104,11 @@ class Guest : public CpuHost {
   uint32_t allocBytes(const void* data, uint32_t n);
 
   // --- loading -----------------------------------------------------------
-  void loadElf(const std::vector<uint8_t>& image);
+  // `redirectable`: functions of the image that redirect() may be used on.
+  void loadElf(const std::vector<uint8_t>& image, const std::vector<std::string>& redirectable = {});
+  // Sends calls to one of the image's exported functions to `target` instead. Its
+  // own code calls those through its import table, so all of them are caught.
+  void redirect(const std::string& symbol, uint32_t target);
   void installNativeBlob();  // also installHardFloat() unless NIN_SOFT_FLOAT is set
   // Branch the engine's soft-float routines to VFP code (redirect=false only
   // prepares the trampolines back to the originals).
@@ -166,6 +170,7 @@ class Guest : public CpuHost {
   std::vector<std::string> stubNames_;  // index (address - kStubs)/8
   std::vector<Thunk> stubThunks_;
   std::map<std::string, uint32_t> defined_;           // mangled name -> address
+  std::map<uint32_t, std::vector<uint32_t>> redirectSites_;  // function address -> relocated words
   std::vector<SymbolRange> sorted_;  // ELF FUNC/IFUNC extents, including aliases
   std::vector<uint32_t> symbolMaxEnd_;  // prefix max, for overlapping extents
   std::vector<SymbolRange> codeRegions_;

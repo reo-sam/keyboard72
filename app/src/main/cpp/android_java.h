@@ -38,6 +38,9 @@ class AndroidJavaHost : public JavaHost {
   void exceptionDescribe() override;
   int32_t arrayLength(uint32_t array) override;
   bool readAsset(uint32_t asset_manager, const std::string& name, std::vector<uint8_t>& out) override;
+  bool drawEmoji(const std::string& utf8, int32_t size, EmojiBitmap& out) override;
+  void filterEmojiList(std::vector<uint8_t>& list) override;
+  std::string filesDir() override;
   void endCall() override;
   // Deletes every global reference the engine made, before the host is
   // destroyed with it (see NINLib.restartEngine). Needs this thread's env.
@@ -56,8 +59,12 @@ class AndroidJavaHost : public JavaHost {
   };
   uint32_t store(jobject ref, bool global);
   void clearPendingException(const char* where);
+  jbyteArray toBytes(const void* data, size_t size);
+  bool findEmojiRenderer();
 
   JNIEnv* env_ = nullptr;
+  jclass emojiRenderer_ = nullptr;  // global reference
+  jmethodID emojiDraw_ = nullptr, emojiFilter_ = nullptr;
   std::vector<Slot> slots_;
   std::vector<uint32_t> freeSlots_;
   std::vector<uint32_t> locals_;

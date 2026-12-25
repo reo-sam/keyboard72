@@ -266,6 +266,7 @@ void installJni(Engine& e) {
     if (token == 0 || token > managers->size()) return g.ret32(0);
     std::vector<uint8_t> bytes;
     if (!e.java().readAsset((*managers)[token - 1], name, bytes)) return g.ret32(0);
+    if (name == "bonusthings/ios10emojis.strext") e.java().filterEmojiList(bytes);
     uint32_t buffer = g.malloc(uint32_t(bytes.size()) + 1);
     if (!bytes.empty()) std::memcpy(g.host(buffer), bytes.data(), bytes.size());
     g.w8(buffer + uint32_t(bytes.size()), 0);

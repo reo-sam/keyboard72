@@ -8,6 +8,7 @@
 #include "jni_sync_bypass.h"
 #include "memory_query.h"
 #include "backup.h"
+#include "emoji.h"
 #include "field_types.h"
 #include "hot_dispatch.h"
 
@@ -50,7 +51,8 @@ void patchVersionLabels(Guest& g, const std::string& label) {
 }  // namespace
 
 void Engine::boot(const std::vector<uint8_t>& image) {
-  guest_.loadElf(image);
+  const bool emoji = colorEmojiRequested();
+  guest_.loadElf(image, emoji ? emojiHookSymbols() : std::vector<std::string>());
   if (diagnosticBypassRequested()) installDiagnosticBypass(guest_, image);
   if (jniSyncBypassRequested()) installJniSyncBypass(guest_, image);
   if (floatDispatchRequested()) installFloatDispatch(guest_, image);
@@ -66,6 +68,7 @@ void Engine::boot(const std::vector<uint8_t>& image) {
   installBionic(*this);
   installGles(*this);
   installJni(*this);
+  if (emoji) installEmoji(*this);
   if (platform_.before_constructors) platform_.before_constructors();
   guest_.runConstructors();
   NIN_LOGI("engine constructors done");

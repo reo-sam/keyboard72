@@ -143,7 +143,7 @@ uint32_t Guest::allocBytes(const void* data, uint32_t n) {
 }
 
 // --------------------------------------------------------------- loading
-void Guest::loadElf(const std::vector<uint8_t>& image) {
+void Guest::loadElf(const std::vector<uint8_t>& image, const std::vector<std::string>& redirectable) {
   auto eh = reinterpret_cast<const Elf32_Ehdr*>(image.data());
   if (image.size() < sizeof(Elf32_Ehdr) || std::memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 ||
       eh->e_ident[EI_CLASS] != ELFCLASS32 || eh->e_machine != EM_ARM)
@@ -270,6 +270,8 @@ void Guest::loadElf(const std::vector<uint8_t>& image) {
     defined_[names[i]] = resolved;
   }
 
+  for (const std::string& name : redirectable)
+    if (uint32_t address = symbol(name)) redirectSites_[address];
   auto relocate = [&](uint32_t table, uint32_t size) {
     for (uint32_t off = 0; off < size; off += 8) {
       uint32_t where = kImageBase + r32(kImageBase + table + off);
@@ -285,6 +287,10 @@ void Guest::loadElf(const std::vector<uint8_t>& image) {
         default: fatal("unsupported relocation type " + std::to_string(type));
       }
       if (sym == 0 || sym >= nsyms || type == R_ARM_RELATIVE) continue;
+      if (!redirectSites_.empty() && r32(where) == value) {
+        auto site = redirectSites_.find(value);
+        if (site != redirectSites_.end()) site->second.push_back(where);
+      }
       auto it = imports_.find(names[sym]);
       if (it != imports_.end() && !it->second.data) it->second.sites.push_back(where);
     }
@@ -479,6 +485,15 @@ void Guest::routeToNative(const std::string& import, uint32_t guest_addr) {
   auto it = imports_.find(import);
   if (it == imports_.end()) return;
   for (uint32_t where : it->second.sites) w32(where, guest_addr);
+}
+
+void Guest::redirect(const std::string& name, uint32_t target) {
+  auto it = redirectSites_.find(symbol(name));
+  if (it == redirectSites_.end() || it->second.empty()) {
+    NIN_LOGW("nothing calls %s", name.c_str());
+    return;
+  }
+  for (uint32_t where : it->second) w32(where, target);
 }
 
 void Guest::addTrapTable(uint32_t address, uint32_t count, TrapHandler h) {

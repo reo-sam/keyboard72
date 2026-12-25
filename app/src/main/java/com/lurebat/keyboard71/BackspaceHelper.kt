@@ -16,11 +16,12 @@ object BackspaceHelper {
     /**
      * [mode] is null for the backspace key: a tap removes the word the cursor is
      * at the end of, or else one character; a slide ([singleCharacterMode])
-     * removes characters one by one. The other modes ignore [singleCharacterMode].
+     * removes characters one by one. Both take an emoji as a whole, however many
+     * characters it is made of. The other modes ignore [singleCharacterMode].
      */
     fun charsToDelete(before: String, mode: String?, singleCharacterMode: Boolean): Int = when {
         before.isEmpty() -> 0
-        mode.isNullOrEmpty() -> if (singleCharacterMode) codePoints(before, 1) else wordOrCharacter(before)
+        mode.isNullOrEmpty() -> if (singleCharacterMode) character(before) else wordOrCharacter(before)
         mode == "C" || mode == ". " -> 0
         mode == "S" -> fromLast(before, SENTENCE_ENDS)
         mode == "L" -> fromLast(before, LINE_ENDS)
@@ -32,15 +33,29 @@ object BackspaceHelper {
     private val SENTENCE_ENDS = charArrayOf('.', ',', '!', '?', '\n')
     private val LINE_ENDS = charArrayOf('\n')
 
+    private const val LONGEST_EMOJI = 40
+    private val FLAG_LETTERS = Regex("[\\x{1F1E6}-\\x{1F1FF}]+$")
+
+    /** A keycap, or a character with its style, skin tone and tags (England's flag); several if joined by U+200D. */
+    private val EMOJI = run {
+        val base = "[\\u00A9\\u00AE\\u203C\\u2049\\u2122\\u2139\\u2190-\\u21FF\\u2300-\\u23FF\\u2460-\\u24FF\\u25A0-\\u27BF" +
+                "\\u2900-\\u297F\\u2B00-\\u2BFF\\u3030\\u303D\\u3297\\u3299\\x{1F000}-\\x{1F1E5}\\x{1F200}-\\x{1FAFF}]"
+        val one = "(?:[0-9#*]\\uFE0F?\\u20E3|$base\\uFE0F?[\\x{1F3FB}-\\x{1F3FF}]?[\\x{E0020}-\\x{E007F}]*)"
+        Regex("$one(?:\\u200D$one)*$")
+    }
+
     private fun codePoints(text: String, count: Int): Int {
         val available = text.codePointCount(0, text.length)
         return text.length - text.offsetByCodePoints(text.length, -count.coerceIn(0, available))
     }
 
+    private fun character(text: String): Int = maxOf(emojiAtEnd(text), codePoints(text, 1))
+
     /** From the last of [ends], itself included, or everything if there is none. */
     private fun fromLast(text: String, ends: CharArray): Int = text.length - maxOf(0, text.lastIndexOfAny(ends))
 
     private fun wordOrCharacter(text: String): Int {
+        emojiAtEnd(text).let { if (it > 0) return it }
         val length = lastSegment(text, text.length)
         return if (text.substring(text.length - length).isBlank()) codePoints(text, 1) else length
     }
@@ -56,5 +71,15 @@ object BackspaceHelper {
         words.setText(text)
         val start = words.preceding(end)
         return if (start == BreakIterator.DONE) end else end - start
+    }
+
+    /** Length of the emoji that [text] ends with, 0 if there is none. */
+    private fun emojiAtEnd(text: String): Int {
+        val tail = text.takeLast(LONGEST_EMOJI)
+        FLAG_LETTERS.find(text)?.let { letters ->
+            // Two letters make a flag, counted from the first; an odd one out stands alone.
+            return if (letters.value.length % 4 == 0) 4 else 2
+        }
+        return EMOJI.find(tail)?.value?.length ?: 0
     }
 }
