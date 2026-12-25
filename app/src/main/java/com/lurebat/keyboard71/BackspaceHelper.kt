@@ -1,138 +1,60 @@
 package com.lurebat.keyboard71
 
-import com.jormy.nin.NINLib
 import java.text.BreakIterator
 
+/**
+ * How much text before the cursor each kind of backspace removes, in UTF-16 units.
+ *
+ * The engine has its own version of this (NINLib.processBackspaceAllowance), but
+ * it can only be asked under the engine's lock, i.e. by making the UI thread wait
+ * for the frame being drawn, or for the engine to start. So the rules are kept
+ * here. They follow the engine's, except that a word is what [BreakIterator]
+ * calls one, which also works for scripts the engine doesn't know.
+ */
 object BackspaceHelper {
 
     /**
-     * Determines how many UTF-16 code units (characters) to delete from [backbuf]
-     * immediately before the cursor.
+     * [mode] is null for the backspace key: a tap removes the word the cursor is
+     * at the end of, or else one character; a slide ([singleCharacterMode])
+     * removes characters one by one. The other modes ignore [singleCharacterMode].
      */
-    fun processBackspace(backbuf: String, mode: String?, singleCharacterMode: Boolean): Int {
-        if (backbuf.isEmpty()) return 0
-        if (singleCharacterMode || mode == null || mode.isEmpty()) {
-            return fallbackBackspace(backbuf, mode, singleCharacterMode)
-        }
-        try {
-            val safeBuf = if (backbuf.length > 120) backbuf.substring(backbuf.length - 120) else backbuf
-            val count = NINLib.processBackspaceAllowance(safeBuf, mode, if (singleCharacterMode) 1 else 0)
-            if (count > 0) return minOf(count, backbuf.length)
-        } catch (_: Throwable) {
-            // Native lib not loaded or test environment
-        }
-        return fallbackBackspace(backbuf, mode, singleCharacterMode)
+    fun charsToDelete(before: String, mode: String?, singleCharacterMode: Boolean): Int = when {
+        before.isEmpty() -> 0
+        mode.isNullOrEmpty() -> if (singleCharacterMode) codePoints(before, 1) else wordOrCharacter(before)
+        mode == "C" || mode == ". " -> 0
+        mode == "S" -> fromLast(before, SENTENCE_ENDS)
+        mode == "L" -> fromLast(before, LINE_ENDS)
+        mode == "emjf" -> wordAndSpaceAfter(before)
+        mode.startsWith("X:") -> codePoints(before, mode.substring(2).toIntOrNull() ?: 1)
+        else -> codePoints(before, 1)
     }
 
-    fun fallbackBackspace(backbuf: String, mode: String?, singleCharacterMode: Boolean): Int {
-        if (backbuf.isEmpty()) return 0
+    private val SENTENCE_ENDS = charArrayOf('.', ',', '!', '?', '\n')
+    private val LINE_ENDS = charArrayOf('\n')
 
-        if (singleCharacterMode || mode == null) {
-            // Delete 1 Unicode code point, safely handling surrogate pairs
-            return if (backbuf.length >= 2 && Character.isSurrogatePair(backbuf[backbuf.length - 2], backbuf[backbuf.length - 1])) {
-                2
-            } else {
-                1
-            }
-        }
-
-        return when {
-            mode == "C" || mode == ". " -> 0
-            mode == "S" -> {
-                // Delete sentence punctuation (. ! ? \n)
-                // Skip trailing punctuation and whitespace at the cursor to find preceding boundary
-                var pos = backbuf.length - 1
-                while (pos >= 0 && (backbuf[pos] in " .!?\t\n\r")) {
-                    pos--
-                }
-                if (pos < 0) {
-                    backbuf.length
-                } else {
-                    val idx = backbuf.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'), pos)
-                    if (idx != -1) {
-                        backbuf.length - (idx + 1)
-                    } else {
-                        backbuf.length
-                    }
-                }
-            }
-            mode == "L" -> {
-                // Delete line (up to newline)
-                // Skip trailing newline at cursor if any
-                var pos = backbuf.length - 1
-                while (pos >= 0 && (backbuf[pos] == '\n' || backbuf[pos] == '\r')) {
-                    pos--
-                }
-                if (pos < 0) {
-                    backbuf.length
-                } else {
-                    val idx = backbuf.lastIndexOf('\n', pos)
-                    if (idx != -1) {
-                        backbuf.length - (idx + 1)
-                    } else {
-                        backbuf.length
-                    }
-                }
-            }
-            mode == "emjf" -> {
-                // Delete last word or emoji
-                deleteLastWordOrEmoji(backbuf)
-            }
-            mode.startsWith("X:") -> {
-                val count = mode.substring(2).toIntOrNull() ?: 1
-                if (singleCharacterMode) {
-                    var charsToDelete = 0
-                    var remaining = count
-                    var pos = backbuf.length
-                    while (pos > 0 && remaining > 0) {
-                        val step = if (pos >= 2 && Character.isSurrogatePair(backbuf[pos - 2], backbuf[pos - 1])) 2 else 1
-                        charsToDelete += step
-                        pos -= step
-                        remaining--
-                    }
-                    charsToDelete
-                } else {
-                    deleteWords(backbuf, count)
-                }
-            }
-            else -> {
-                deleteLastWordOrEmoji(backbuf)
-            }
-        }
+    private fun codePoints(text: String, count: Int): Int {
+        val available = text.codePointCount(0, text.length)
+        return text.length - text.offsetByCodePoints(text.length, -count.coerceIn(0, available))
     }
 
-    private fun deleteLastWordOrEmoji(text: String): Int {
-        val iterator = BreakIterator.getWordInstance()
-        iterator.setText(text)
-        val end = iterator.last()
-        var start = iterator.previous()
-        // If trailing characters are whitespace, skip over them to delete the preceding word too
-        while (start != BreakIterator.DONE && text.substring(start, end).isBlank()) {
-            val prev = iterator.previous()
-            if (prev == BreakIterator.DONE) break
-            start = prev
-        }
-        return if (start != BreakIterator.DONE) end - start else text.length
+    /** From the last of [ends], itself included, or everything if there is none. */
+    private fun fromLast(text: String, ends: CharArray): Int = text.length - maxOf(0, text.lastIndexOfAny(ends))
+
+    private fun wordOrCharacter(text: String): Int {
+        val length = lastSegment(text, text.length)
+        return if (text.substring(text.length - length).isBlank()) codePoints(text, 1) else length
     }
 
-    private fun deleteWords(text: String, count: Int): Int {
-        val iterator = BreakIterator.getWordInstance()
-        iterator.setText(text)
-        val end = iterator.last()
-        var wordsFound = 0
-        var currentBoundary = end
-        while (wordsFound < count) {
-            val prev = iterator.previous()
-            if (prev == BreakIterator.DONE) {
-                currentBoundary = 0
-                break
-            }
-            val chunk = text.substring(prev, currentBoundary)
-            if (chunk.isNotBlank()) {
-                wordsFound++
-            }
-            currentBoundary = prev
-        }
-        return end - currentBoundary
+    private fun wordAndSpaceAfter(text: String): Int {
+        val word = text.trimEnd()
+        return text.length - word.length + if (word.isEmpty()) 0 else lastSegment(word, word.length)
+    }
+
+    /** Length of the word, emoji, space or punctuation mark that ends at [end]. */
+    private fun lastSegment(text: String, end: Int): Int {
+        val words = BreakIterator.getWordInstance()
+        words.setText(text)
+        val start = words.preceding(end)
+        return if (start == BreakIterator.DONE) end else end - start
     }
 }

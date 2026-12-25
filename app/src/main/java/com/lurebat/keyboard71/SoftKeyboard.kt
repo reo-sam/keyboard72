@@ -98,8 +98,7 @@ class SoftKeyboard : InputMethodService() {
             Log.d("NIN", "onUpdateSelection: old=($oldSelStart, $oldSelEnd), new=($newSelStart, $newSelEnd), cand=($candidatesStart, $candidatesEnd)")
         }
         textSyncController.onUpdateSelection(
-            oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd,
-            currentInputConnection, ::doTextEvent
+            newSelStart, newSelEnd, candidatesStart, candidatesEnd, currentInputConnection, ::doTextEvent
         )
     }
 
@@ -157,11 +156,10 @@ class SoftKeyboard : InputMethodService() {
 
         val initialBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextBeforeCursor(1000, 0) else currentInputConnection?.getTextBeforeCursor(1000, 0)
         val initialSelected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialSelectedText(0) else currentInputConnection?.getSelectedText(0)
-        val initialAfter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextAfterCursor(1000, 0) else currentInputConnection?.getTextAfterCursor(1000, 0)
 
         textSyncController.onStartInputView(
             attribute.initialSelStart, attribute.initialSelEnd,
-            initialBefore, initialSelected, initialAfter,
+            initialBefore, initialSelected,
             currentInputConnection, ::doTextEvent
         )
 
@@ -180,7 +178,7 @@ class SoftKeyboard : InputMethodService() {
     /** Tells a freshly restarted engine about the current field and text (see NINView.restartEngine). */
     fun resendField() = mainHandler.post {
         lastFieldChange?.let { doTextEvent(it) }
-        textSyncController.signalCursorCandidacyResult(currentInputConnection, "restart", ::doTextEvent)
+        textSyncController.onEngineRestart(currentInputConnection, ::doTextEvent)
     }
     private var surfaceRecoveries = 0
     private val surfaceCheck = Runnable { restoreLostSurface() }
@@ -252,7 +250,11 @@ class SoftKeyboard : InputMethodService() {
     }
 
     fun processTextOps() {
-        val ic = keyboard?.currentInputConnection ?: return
+        val ic = currentInputConnection
+        if (ic == null) {
+            textOpQueue.clear()  // meant for a field that is gone, not for the next one
+            return
+        }
         textSyncController.processTextOps(
             textOpQueue,
             ic,

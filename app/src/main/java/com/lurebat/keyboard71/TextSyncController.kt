@@ -7,11 +7,20 @@ import android.view.inputmethod.InputConnection
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * Manages text synchronization between Android's [InputConnection] and the keyboard engine.
+ * Keeps the engine and the app's text field in step.
  *
- * Tracks cursor selection and composing region (candidate) cleanly, handles backspace modes,
- * word replacements, Unicode byte/character conversions, and spacebar cursor dragging without
- * corrupting the state.
+ * The engine asks for changes in terms of the cursor and of the word being typed
+ * (the candidate, Android's composing region). Android wants absolute positions,
+ * and only reports them after the fact ([onUpdateSelection]). So this tracks where
+ * the selection and the candidate should be after each operation, takes Android's
+ * word for it whenever it comes, and asks the field for the text itself every time
+ * it is needed. Nothing but the four positions is remembered: a remembered copy of
+ * the text goes stale as soon as the app changes it (a chat box cleared by "send").
+ * The positions can still be stale at that moment, so nothing here may assume that
+ * the text around the cursor is as long as they say.
+ *
+ * UI thread only. It must not call the engine, which belongs to the GL thread and
+ * may be busy drawing or restarting.
  */
 class TextSyncController {
 
@@ -20,9 +29,15 @@ class TextSyncController {
     var candidateStart: Int = -1
     var candidateEnd: Int = -1
 
+    /** Cursor movements extend the selection (toggled by the `s` text command). */
     var selectionMode: Boolean = false
     var didProcessTextOps: Boolean = false
     var lastTextOpTimeMillis: Long = 0
+
+    // Retyping an earlier word: how far the cursor was from that word's end, for
+    // the engine's ">>" button to go back there. Null when nothing is retyped.
+    private var returnDistance: Int? = null
+    private var jumpsToIgnore = 0
 
     val hasCandidate: Boolean
         get() = candidateStart != -1 && candidateEnd != -1 && candidateStart != candidateEnd
@@ -30,37 +45,38 @@ class TextSyncController {
     val hasSelection: Boolean
         get() = selectionStart != selectionEnd
 
+    private val selectionMin get() = minOf(selectionStart, selectionEnd)
+
     fun onStartInputView(
         initialSelStart: Int,
         initialSelEnd: Int,
         initialBefore: CharSequence?,
         initialSelected: CharSequence?,
-        initialAfter: CharSequence?,
         ic: InputConnection?,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        val beforeStr = initialBefore?.toString() ?: ic?.getTextBeforeCursor(200, 0)?.toString() ?: ""
-        val selectedStr = initialSelected?.toString() ?: ic?.getSelectedText(0)?.toString() ?: ""
-
         if (initialSelStart >= 0 && initialSelEnd >= 0) {
             selectionStart = initialSelStart
             selectionEnd = initialSelEnd
         } else {
-            selectionStart = beforeStr.length
-            selectionEnd = beforeStr.length + selectedStr.length
+            val before = initialBefore ?: ic?.getTextBeforeCursor(CONTEXT, 0) ?: ""
+            val selected = initialSelected ?: ic?.getSelectedText(0) ?: ""
+            selectionStart = before.length
+            selectionEnd = before.length + selected.length
         }
 
-        candidateStart = -1
-        candidateEnd = -1
+        // The field may still mark a word as being typed (an app can restart input
+        // at any time); the next word would replace it.
+        ic?.finishComposingText()
+        clearCandidate()
         selectionMode = false
         didProcessTextOps = false
+        returnDistance = null
 
         signalCursorCandidacyResult(ic, "startInputView", dispatchEvent)
     }
 
     fun onUpdateSelection(
-        oldSelStart: Int,
-        oldSelEnd: Int,
         newSelStart: Int,
         newSelEnd: Int,
         candidatesStart: Int,
@@ -70,15 +86,18 @@ class TextSyncController {
     ) {
         val isRecentOwnOp = didProcessTextOps || (System.currentTimeMillis() - lastTextOpTimeMillis < 55)
 
-        selectionStart = newSelStart
-        selectionEnd = newSelEnd
+        if (newSelStart >= 0 && newSelEnd >= 0) {
+            selectionStart = newSelStart
+            selectionEnd = newSelEnd
+        }
         candidateStart = candidatesStart
         candidateEnd = candidatesEnd
 
         if (isRecentOwnOp) {
             didProcessTextOps = false
         } else {
-            // External cursor movement (user clicked in text, hardware keyboard, etc.)
+            // The user tapped in the text, or the app changed it.
+            returnDistance = null
             signalCursorCandidacyResult(ic, "external", dispatchEvent)
         }
     }
@@ -86,10 +105,18 @@ class TextSyncController {
     fun onViewClicked(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
         if (ic != null) {
             ic.setComposingRegion(-1, -1)
-            candidateStart = -1
-            candidateEnd = -1
+            clearCandidate()
+            returnDistance = null
             signalCursorCandidacyResult(ic, "onViewClicked", dispatchEvent)
         }
+    }
+
+    /** A fresh engine doesn't know the word being typed: leave it in the field as it is, or typing on would replace it. */
+    fun onEngineRestart(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
+        ic?.finishComposingText()
+        clearCandidate()
+        returnDistance = null
+        signalCursorCandidacyResult(ic, "restart", dispatchEvent)
     }
 
     fun processTextOps(
@@ -124,55 +151,32 @@ class TextSyncController {
         dispatchEvent: (TextBoxEvent) -> Unit,
         handleSpecial: (String) -> Unit
     ) {
+        if (op is TextOp.SetSelection && op.isJumpForward) {
+            jumpForward(ic, dispatchEvent)
+            return
+        }
+        jumpsToIgnore = 0
+
         when (op) {
             is TextOp.MarkLiquid -> {
                 val skipIpc = (next is TextOp.MarkLiquid || next is TextOp.Solidify)
                 if (!skipIpc) {
                     ic.setComposingText(op.newString, 1)
                 }
-                val base = if (hasCandidate) candidateStart else minOf(selectionStart, selectionEnd)
-                candidateStart = base
-                candidateEnd = base + op.newString.length
-                selectionStart = candidateEnd
-                selectionEnd = candidateEnd
+                val base = if (hasCandidate) candidateStart else selectionMin
+                placeCandidate(base, base + op.newString.length)
             }
 
-            is TextOp.Solidify -> {
-                when {
-                    op.newString == "\n" -> {
-                        var action = EditorInfo.IME_ACTION_UNSPECIFIED
-                        val imeOptions = editorInfo?.imeOptions ?: 0
-                        if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0) {
-                            action = imeOptions and EditorInfo.IME_MASK_ACTION
-                        }
-                        if (action != EditorInfo.IME_ACTION_UNSPECIFIED && action != EditorInfo.IME_ACTION_NONE) {
-                            ic.performEditorAction(action)
-                        } else {
-                            ic.commitText(op.newString, 1)
-                        }
-                    }
-
-                    op.newString.startsWith("<{") && op.newString.endsWith("}>") -> {
-                        val inner = op.newString.substring(2, op.newString.length - 2)
-                        if (inner.isNotEmpty()) {
-                            signalCursorCandidacyResult(ic, "external", dispatchEvent)
-                            handleSpecial(inner)
-                        }
-                    }
-
-                    else -> {
-                        ic.commitText(op.newString, 1)
-                    }
-                }
-                val base = if (hasCandidate) candidateStart else selectionStart
-                selectionStart = base + op.newString.length
-                selectionEnd = selectionStart
-                candidateStart = -1
-                candidateEnd = -1
-            }
+            is TextOp.Solidify -> solidify(op.newString, ic, editorInfo, dispatchEvent, handleSpecial)
 
             is TextOp.SetSelection -> {
-                performSetSelection(op.start, op.end, op.fromStart, op.signal, ic, dispatchEvent)
+                if (hasSelection && next is TextOp.MarkLiquid && next.newString.isEmpty()) {
+                    // Backspace, as "select the word before the cursor and empty
+                    // it". The engine doesn't know there is a selection to delete.
+                    performBackspacing(null, false, ic, dispatchEvent)
+                } else {
+                    performSetSelection(op.start, op.end, op.fromStart, op.signal, ic, dispatchEvent)
+                }
             }
 
             is TextOp.BackspaceReplacement -> {
@@ -188,7 +192,7 @@ class TextSyncController {
             }
 
             is TextOp.DragCursorMove -> {
-                performCursorMovement(op.xMovement, op.yMovement, op.selectionMode, ic, dispatchEvent)
+                performCursorMovement(op.xMovement, op.selectionMode, ic, dispatchEvent)
             }
 
             is TextOp.DragCursorUp -> {
@@ -200,7 +204,7 @@ class TextSyncController {
             }
 
             is TextOp.MuCommand -> {
-                performMuCommand(op.command, op.arg1, op.arg2, op.arg3, ic)
+                performMuCommand(op.command, ic)
             }
 
             is TextOp.Special -> {
@@ -209,79 +213,87 @@ class TextSyncController {
         }
     }
 
+    private fun solidify(
+        text: String,
+        ic: InputConnection,
+        editorInfo: EditorInfo?,
+        dispatchEvent: (TextBoxEvent) -> Unit,
+        handleSpecial: (String) -> Unit
+    ) {
+        if (text == "\n") {
+            val imeOptions = editorInfo?.imeOptions ?: EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            val action = if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EditorInfo.IME_ACTION_NONE
+                         else imeOptions and EditorInfo.IME_MASK_ACTION
+            if (action != EditorInfo.IME_ACTION_NONE) {
+                ic.performEditorAction(action)  // go, search, send...: adds no text
+                return
+            }
+        } else if (text.startsWith("<{") && text.endsWith("}>")) {
+            val command = text.substring(2, text.length - 2)
+            if (command.isNotEmpty()) {
+                signalCursorCandidacyResult(ic, "external", dispatchEvent)
+                handleSpecial(command)
+            }
+            return
+        }
+        ic.commitText(text, 1)
+        placeCursor((if (hasCandidate) candidateStart else selectionMin) + text.length)
+    }
+
+    /** Moves the cursor, or selects a word as the candidate; offsets are in UTF-8 bytes. */
     fun performSetSelection(
-        selectStartBytes: Int,
-        selectEndBytes: Int,
+        startBytes: Int,
+        endBytes: Int,
         fromStart: Boolean,
         signal: Boolean,
         ic: InputConnection,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        if (selectStartBytes == 0 && selectEndBytes == 0 && !fromStart) {
-            val target = if (hasCandidate) candidateEnd else selectionEnd
-            ic.setComposingRegion(target, target)
-            ic.setSelection(target, target)
-            selectionStart = target
-            selectionEnd = target
-            candidateStart = target
-            candidateEnd = target
-        } else if (fromStart && selectStartBytes <= 0 && selectEndBytes <= 0) {
-            var usedStart = selectionStart
-            if (hasCandidate && candidateEnd == selectionStart) {
-                usedStart = candidateStart
-            }
-            var preText = ic.getTextBeforeCursor(200, 0)?.toString() ?: ""
-            if (hasCandidate) {
-                val toCut = candidateEnd - candidateStart
-                if (toCut <= preText.length) {
-                    preText = preText.substring(0, preText.length - toCut)
-                }
-            }
-            val uniBack = UnicodeHelper.getUnicodeBackIndex(preText, -selectStartBytes)
-            val uniEnd = UnicodeHelper.getUnicodeBackIndex(preText, -selectEndBytes)
-            val newStart = maxOf(0, usedStart - uniBack)
-            val newEnd = maxOf(0, usedStart - uniEnd)
-
-            ic.setComposingRegion(newStart, newEnd)
-            ic.setSelection(newEnd, newEnd)
-            selectionStart = newEnd
-            selectionEnd = newEnd
-            candidateStart = newStart
-            candidateEnd = newEnd
+        val text = textAroundCursor(ic)
+        if (selectionMode && !fromStart && startBytes == endBytes) {
+            extendSelection(text.offsetByBytes(selectionEnd, endBytes), ic)
         } else {
-            val usedStart = selectionEnd
-            var adjStart = selectStartBytes
-            var adjEnd = selectEndBytes
-            if (fromStart && candidateStart != -1) {
-                val shifter = candidateStart - selectionEnd
-                adjStart += shifter
-                adjEnd += shifter
+            val base = when {
+                !fromStart && startBytes == 0 && endBytes == 0 && hasCandidate -> candidateEnd
+                !fromStart -> selectionEnd
+                hasCandidate -> candidateStart
+                else -> selectionMin
             }
-            val preText = if (adjStart < 0 || adjEnd < 0) ic.getTextBeforeCursor(200, 0)?.toString() ?: "" else ""
-            val postText = if (adjStart > 0 || adjEnd > 0) ic.getTextAfterCursor(200, 0)?.toString() ?: "" else ""
-
-            val uniStart = if (adjStart < 0) -UnicodeHelper.getUnicodeBackIndex(preText, -adjStart)
-                           else if (adjStart > 0) UnicodeHelper.getUnicodeFrontIndex(postText, adjStart)
-                           else 0
-            val uniEnd = if (adjEnd < 0) -UnicodeHelper.getUnicodeBackIndex(preText, -adjEnd)
-                         else if (adjEnd > 0) UnicodeHelper.getUnicodeFrontIndex(postText, adjEnd)
-                         else 0
-
-            val newStart = maxOf(0, usedStart + uniStart)
-            val newEnd = maxOf(0, usedStart + uniEnd)
+            val newStart = text.offsetByBytes(base, startBytes)
+            val newEnd = text.offsetByBytes(base, endBytes)
+            if (newStart != newEnd) returnDistance = selectionEnd - newEnd
 
             ic.setComposingRegion(newStart, newEnd)
             ic.setSelection(newEnd, newEnd)
-            selectionStart = newEnd
-            selectionEnd = newEnd
-            candidateStart = newStart
-            candidateEnd = newEnd
+            placeCandidate(newStart, newEnd)
         }
         if (signal) {
             signalCursorCandidacyResult(ic, "setselle", dispatchEvent)
         }
     }
 
+    /**
+     * The ">>" button: back to where the cursor was before retyping a word, or
+     * else to the end of the text. The engine sends this three times per press,
+     * each moving at most as far as the text the original app read at once.
+     */
+    private fun jumpForward(ic: InputConnection, dispatchEvent: (TextBoxEvent) -> Unit) {
+        if (jumpsToIgnore > 0) {
+            jumpsToIgnore--
+            return
+        }
+        jumpsToIgnore = 2
+        val wordEnd = if (hasCandidate) candidateEnd else selectionEnd
+        val textEnd = maxOf(selectionStart, selectionEnd) + (ic.getTextAfterCursor(LONG_CONTEXT, 0)?.length ?: 0)
+        val target = returnDistance?.let { (wordEnd + it).coerceIn(0, textEnd) } ?: textEnd
+        returnDistance = null
+        ic.finishComposingText()
+        ic.setSelection(target, target)
+        placeCursor(target)
+        signalCursorCandidacyResult(ic, "setselle", dispatchEvent)
+    }
+
+    /** Replaces an earlier word, leaving the cursor and the candidate on the text they were on. */
     fun performBackReplacement(
         rawBackIndexBytes: Int,
         oldString: String,
@@ -289,42 +301,28 @@ class TextSyncController {
         ic: InputConnection,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        val beforeCursor = ic.getTextBeforeCursor(200, 0)?.toString() ?: ""
-        var theBackBuffer = beforeCursor
-        var baseCursor = selectionStart
+        val base = if (hasCandidate && candidateEnd == selectionStart) candidateStart else selectionStart
+        val text = textAroundCursor(ic)
+        val replStart = text.offsetByBytes(base, -rawBackIndexBytes)
+        val replacingAcross = base - replStart < oldString.length
 
+        ic.finishComposingText()
+        ic.setSelection(replStart, replStart)
+        ic.deleteSurroundingText(0, oldString.length)
+        ic.commitText(replacement, 1)
+
+        val delta = replacement.length - minOf(oldString.length, text.after(replStart).length)
+        selectionStart = maxOf(0, selectionStart + delta)
+        selectionEnd = maxOf(0, selectionEnd + delta)
         if (hasCandidate) {
-            val candLen = candidateEnd - candidateStart
-            if (candLen <= theBackBuffer.length) {
-                theBackBuffer = theBackBuffer.substring(0, theBackBuffer.length - candLen)
-                baseCursor -= candLen
-            }
+            candidateStart = maxOf(0, candidateStart + delta)
+            candidateEnd = maxOf(0, candidateEnd + delta)
+            ic.setComposingRegion(candidateStart, candidateEnd)
         }
+        ic.setSelection(selectionStart, selectionEnd)
 
-        val charBackIndex = UnicodeHelper.getUnicodeBackIndex(theBackBuffer, rawBackIndexBytes)
-        val replStart = baseCursor - charBackIndex
-        if (replStart >= 0) {
-            val replacingAcross = charBackIndex < oldString.length
-
-            ic.setSelection(replStart, replStart)
-            ic.setComposingRegion(replStart, replStart)
-            ic.deleteSurroundingText(0, oldString.length)
-            ic.commitText(replacement, 1)
-
-            val delta = replacement.length - oldString.length
-            selectionStart += delta
-            selectionEnd += delta
-            if (candidateStart != -1) candidateStart += delta
-            if (candidateEnd != -1) candidateEnd += delta
-
-            if (hasCandidate) {
-                ic.setComposingRegion(candidateStart, candidateEnd)
-            }
-            ic.setSelection(selectionStart, selectionEnd)
-
-            if (replacingAcross) {
-                signalCursorCandidacyResult(ic, "backrepl", dispatchEvent)
-            }
+        if (replacingAcross) {
+            signalCursorCandidacyResult(ic, "backrepl", dispatchEvent)
         }
     }
 
@@ -334,116 +332,51 @@ class TextSyncController {
         ic: InputConnection,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        if (hasCandidate) {
-            ic.setComposingText("", 1)
-            val startPos = minOf(candidateStart, selectionStart)
-            candidateStart = -1
-            candidateEnd = -1
-            selectionStart = startPos
-            selectionEnd = startPos
-            return
-        }
-
         if (hasSelection) {
+            ic.finishComposingText()
             ic.commitText("", 1)
-            val minPos = minOf(selectionStart, selectionEnd)
-            selectionStart = minPos
-            selectionEnd = minPos
-            candidateStart = -1
-            candidateEnd = -1
-            return
-        }
-
-        val backBuf = ic.getTextBeforeCursor(120, 0)?.toString() ?: ""
-        if (backBuf.isNotEmpty()) {
-            val delCount = BackspaceHelper.processBackspace(backBuf, mode, singleCharacterMode)
-            if (delCount > 0) {
-                ic.deleteSurroundingText(delCount, 0)
-                selectionStart = maxOf(0, selectionStart - delCount)
-                selectionEnd = selectionStart
-            }
+            placeCursor(selectionMin)
+        } else if (hasCandidate) {
+            ic.setComposingText("", 1)
+            placeCursor(candidateStart)
         } else {
-            val eventTime = SystemClock.uptimeMillis()
-            ic.sendKeyEvent(KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0, 0))
-            ic.sendKeyEvent(KeyEvent(eventTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0, 0))
+            val before = ic.getTextBeforeCursor(LONG_CONTEXT, 0)?.toString() ?: ""
+            val count = BackspaceHelper.charsToDelete(before, mode, singleCharacterMode)
+            if (before.isEmpty()) {
+                // Nothing to delete here, or a field that keeps its text to
+                // itself (a terminal): let the app decide what the key does.
+                val eventTime = SystemClock.uptimeMillis()
+                ic.sendKeyEvent(KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0, 0))
+                ic.sendKeyEvent(KeyEvent(eventTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0, 0))
+            } else if (count > 0) {
+                ic.deleteSurroundingText(count, 0)
+                placeCursor(maxOf(0, selectionStart - count))
+            }
         }
+        signalCursorCandidacyResult(ic, mode ?: "setselle", dispatchEvent)
     }
 
     fun performCursorMovement(
         xMovement: Int,
-        yMovement: Int,
         dragSelectionMode: Boolean,
         ic: InputConnection,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        val activeSelectionMode = dragSelectionMode || selectionMode
-
-        if (xMovement < 0) {
-            val charSeq = ic.getTextBeforeCursor(120, 0)
-            if (charSeq != null) {
-                var theStr = charSeq.toString()
-                var usedCurPos = selectionStart
-                if (hasCandidate && candidateEnd == selectionStart) {
-                    usedCurPos = candidateStart
-                    val diff = candidateEnd - candidateStart
-                    if (diff > 0 && diff <= theStr.length) {
-                        theStr = theStr.substring(0, theStr.length - diff)
-                    }
-                }
-
-                val (earlier, later) = CursorMovementHelper.processLeft(theStr)
-                val earlPoint = maxOf(0, usedCurPos - earlier)
-                val laterPoint = maxOf(0, usedCurPos - later)
-
-                if (activeSelectionMode) {
-                    ic.setSelection(earlPoint, selectionEnd)
-                    selectionStart = earlPoint
-                } else {
-                    ic.setComposingRegion(earlPoint, laterPoint)
-                    ic.setSelection(earlPoint, earlPoint)
-                    selectionStart = earlPoint
-                    selectionEnd = earlPoint
-                    candidateStart = earlPoint
-                    candidateEnd = laterPoint
-                }
-                signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
-            }
-        } else if (xMovement > 0) {
-            val charSeq2 = ic.getTextAfterCursor(120, 0)
-            if (charSeq2 != null) {
-                val theStr2 = charSeq2.toString()
-                var later2: Int
-                var laterPoint: Int
-                if (hasCandidate) {
-                    laterPoint = candidateEnd
-                    later2 = laterPoint
-                } else {
-                    val (earlier2, later22) = CursorMovementHelper.processRight(theStr2)
-                    later2 = selectionStart + earlier2
-                    laterPoint = selectionStart + later22
-                }
-
-                if (activeSelectionMode) {
-                    ic.setSelection(selectionStart, laterPoint)
-                    selectionEnd = laterPoint
-                } else {
-                    ic.setComposingRegion(later2, laterPoint)
-                    ic.setSelection(laterPoint, laterPoint)
-                    selectionStart = laterPoint
-                    selectionEnd = laterPoint
-                    candidateStart = later2
-                    candidateEnd = laterPoint
-                }
-                signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
-            }
+        val target = textAroundCursor(ic).offsetByCharacters(selectionEnd, xMovement)
+        if (dragSelectionMode || selectionMode) {
+            extendSelection(target, ic)
+        } else {
+            ic.finishComposingText()
+            ic.setSelection(target, target)
+            placeCursor(target)
         }
+        signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
     }
 
-    fun performMuCommand(cmd: String?, a1: String?, a2: String?, a3: String?, ic: InputConnection) {
-        if (cmd == "retypebksp") {
+    private fun performMuCommand(cmd: String?, ic: InputConnection) {
+        if (cmd == "retypebksp") {  // empties the word selected for retyping
             ic.setComposingText("", 0)
-            candidateStart = selectionStart
-            candidateEnd = selectionStart
+            placeCursor(if (hasCandidate) candidateStart else selectionMin)
         }
     }
 
@@ -459,33 +392,79 @@ class TextSyncController {
 
         if (hasCandidate && (selectionEnd < candidateStart || selectionStart > candidateEnd)) {
             ic.finishComposingText()
-            candidateStart = -1
-            candidateEnd = -1
+            clearCandidate()
         }
 
-        val preTextSeq = ic.getTextBeforeCursor(200, 0)
-        val postTextSeq = ic.getTextAfterCursor(200, 0)
-        var preText = preTextSeq?.toString() ?: ""
-        var postText = postTextSeq?.toString() ?: ""
-        var curWord = ""
+        // Selected text is not the word being typed: typing replaces it.
+        val text = textAroundCursor(ic)
+        val wordStart = if (hasCandidate) candidateStart else selectionMin
+        val wordEnd = if (hasCandidate) candidateEnd else maxOf(selectionStart, selectionEnd)
+        val word = if (hasCandidate) text.between(wordStart, wordEnd) else ""
+        dispatchEvent(TextBoxEvent.Selection(word, text.before(wordStart), text.after(wordEnd), mode))
+    }
 
-        if (hasCandidate) {
-            val candLen = candidateEnd - candidateStart
-            if (selectionEnd == candidateEnd || (selectionEnd >= candidateStart && selectionEnd <= candidateEnd)) {
-                val useLen = minOf(candLen, preText.length)
-                curWord = preText.substring(preText.length - useLen)
-                preText = preText.substring(0, preText.length - useLen)
-            } else if (selectionStart == candidateStart) {
-                val useLen = minOf(candLen, postText.length)
-                curWord = postText.substring(0, useLen)
-                postText = postText.substring(useLen)
-            } else {
-                curWord = if (candLen <= preText.length) preText.takeLast(candLen) else ""
-            }
-        } else if (hasSelection) {
-            curWord = ic.getSelectedText(0)?.toString() ?: ""
+    private fun extendSelection(end: Int, ic: InputConnection) {
+        ic.finishComposingText()
+        ic.setSelection(selectionStart, end)
+        clearCandidate()
+        selectionEnd = end
+    }
+
+    private fun placeCursor(position: Int) {
+        selectionStart = position
+        selectionEnd = position
+        clearCandidate()
+    }
+
+    /** The cursor goes to the candidate's end. An empty one is none, as it is for Android. */
+    private fun placeCandidate(start: Int, end: Int) {
+        placeCursor(end)
+        if (start != end) {
+            candidateStart = start
+            candidateEnd = end
         }
+    }
 
-        dispatchEvent(TextBoxEvent.Selection(curWord, preText, postText, mode))
+    private fun clearCandidate() {
+        candidateStart = -1
+        candidateEnd = -1
+    }
+
+    private fun textAroundCursor(ic: InputConnection): Surroundings {
+        // A limit on the length can cut an emoji in two, and the engine aborts on
+        // text that is not valid Unicode.
+        var before = ic.getTextBeforeCursor(CONTEXT, 0)?.toString() ?: ""
+        if (before.firstOrNull()?.isLowSurrogate() == true) before = before.drop(1)
+        val selected = if (hasSelection) ic.getSelectedText(0)?.toString() ?: "" else ""
+        var after = ic.getTextAfterCursor(CONTEXT, 0)?.toString() ?: ""
+        if (after.lastOrNull()?.isHighSurrogate() == true) after = after.dropLast(1)
+        return Surroundings(before + selected + after, selectionMin - before.length)
+    }
+
+    /** Text read from the field, whose first character is at position [origin]. Positions outside it are clipped. */
+    private class Surroundings(private val text: String, private val origin: Int) {
+        private fun index(position: Int) = (position - origin).coerceIn(0, text.length)
+        private fun position(index: Int) = maxOf(0, origin + index)
+
+        fun before(position: Int) = text.substring(0, index(position))
+        fun after(position: Int) = text.substring(index(position))
+        fun between(start: Int, end: Int) = text.substring(index(start), maxOf(index(start), index(end)))
+
+        fun offsetByBytes(position: Int, bytes: Int): Int = position(
+            index(position) + if (bytes < 0) -UnicodeHelper.unitsBefore(before(position), -bytes)
+                              else UnicodeHelper.unitsAfter(after(position), bytes)
+        )
+
+        fun offsetByCharacters(position: Int, count: Int): Int {
+            val index = index(position)
+            val room = if (count < 0) text.codePointCount(0, index) else text.codePointCount(index, text.length)
+            return position(text.offsetByCodePoints(index, count.coerceIn(-room, room)))
+        }
+    }
+
+    private companion object {
+        /** Characters of context on each side of the cursor, as the original app sent. */
+        const val CONTEXT = 200
+        const val LONG_CONTEXT = 1000
     }
 }

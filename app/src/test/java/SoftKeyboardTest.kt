@@ -5,6 +5,7 @@ import android.os.Handler
 import android.view.KeyEvent
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
@@ -53,7 +54,8 @@ class MockInputConnection(initialText: String = "", initialSelStart: Int = initi
     }
 
     override fun setComposingRegion(start: Int, end: Int): Boolean {
-        if (start in 0..buffer.length && end in 0..buffer.length && start <= end) {
+        // As in BaseInputConnection, an empty region is no region.
+        if (start in 0..buffer.length && end in 0..buffer.length && start < end) {
             compStart = start
             compEnd = end
         } else {
@@ -82,6 +84,7 @@ class MockInputConnection(initialText: String = "", initialSelStart: Int = initi
             selStart = compStart + newCursorPosition
             selEnd = selStart
         }
+        if (compStart == compEnd) finishComposingText()
         return true
     }
 
@@ -148,103 +151,73 @@ class SoftKeyboardTest {
     // --- UnicodeHelper Tests ---
 
     @Test
-    fun testUnicodeBackIndexAscii() {
-        val text = "hello"
-        assertEquals(0, UnicodeHelper.fallbackUnicodeBackIndex(text, 0))
-        assertEquals(1, UnicodeHelper.fallbackUnicodeBackIndex(text, 1))
-        assertEquals(3, UnicodeHelper.fallbackUnicodeBackIndex(text, 3))
-        assertEquals(5, UnicodeHelper.fallbackUnicodeBackIndex(text, 5))
-        assertEquals(5, UnicodeHelper.fallbackUnicodeBackIndex(text, 10)) // capped at length
+    fun testUnitsBeforeAscii() {
+        assertEquals(0, UnicodeHelper.unitsBefore("hello", 0))
+        assertEquals(1, UnicodeHelper.unitsBefore("hello", 1))
+        assertEquals(5, UnicodeHelper.unitsBefore("hello", 5))
+        assertEquals(5, UnicodeHelper.unitsBefore("hello", 10)) // capped at length
     }
 
     @Test
-    fun testUnicodeBackIndexGermanUmlauts() {
-        // 'ä' is 2 bytes in UTF-8
+    fun testUnitsBeforeGermanUmlauts() {
         val text = "hällo" // bytes: h(1) ä(2) l(1) l(1) o(1) = 6 bytes
-        assertEquals(1, UnicodeHelper.fallbackUnicodeBackIndex(text, 1)) // 'o'
-        assertEquals(2, UnicodeHelper.fallbackUnicodeBackIndex(text, 2)) // 'lo'
-        assertEquals(3, UnicodeHelper.fallbackUnicodeBackIndex(text, 3)) // 'llo'
-        assertEquals(4, UnicodeHelper.fallbackUnicodeBackIndex(text, 4)) // 'llo' + 1 byte of ä -> includes full 'ä'
-        assertEquals(4, UnicodeHelper.fallbackUnicodeBackIndex(text, 5)) // 'ällo'
-        assertEquals(5, UnicodeHelper.fallbackUnicodeBackIndex(text, 6)) // 'hällo'
+        assertEquals(3, UnicodeHelper.unitsBefore(text, 3)) // 'llo'
+        assertEquals(4, UnicodeHelper.unitsBefore(text, 4)) // 'llo' + 1 byte of ä -> includes full 'ä'
+        assertEquals(4, UnicodeHelper.unitsBefore(text, 5)) // 'ällo'
+        assertEquals(5, UnicodeHelper.unitsBefore(text, 6)) // 'hällo'
     }
 
     @Test
-    fun testUnicodeBackIndexEmojiSurrogates() {
-        // 👋 is 4 bytes in UTF-8, 2 chars in UTF-16
-        val text = "hi👋" // bytes: h(1) i(1) 👋(4) = 6 bytes, 4 UTF-16 chars
-        assertEquals(2, UnicodeHelper.fallbackUnicodeBackIndex(text, 4)) // emoji 👋 is 2 code units
-        assertEquals(3, UnicodeHelper.fallbackUnicodeBackIndex(text, 5)) // 'i' + 👋
-        assertEquals(4, UnicodeHelper.fallbackUnicodeBackIndex(text, 6)) // 'hi👋'
+    fun testUnitsBeforeEmojiSurrogates() {
+        val text = "hi👋" // bytes: h(1) i(1) 👋(4) = 6 bytes, 4 UTF-16 units
+        assertEquals(2, UnicodeHelper.unitsBefore(text, 4))
+        assertEquals(3, UnicodeHelper.unitsBefore(text, 5))
+        assertEquals(4, UnicodeHelper.unitsBefore(text, 6))
     }
 
     @Test
-    fun testUnicodeFrontIndex() {
-        val text = "hällo"
-        assertEquals(1, UnicodeHelper.fallbackUnicodeFrontIndex(text, 1)) // 'h'
-        assertEquals(2, UnicodeHelper.fallbackUnicodeFrontIndex(text, 2)) // 'h' + half of 'ä' -> adjusted to include 'ä'
-        assertEquals(2, UnicodeHelper.fallbackUnicodeFrontIndex(text, 3)) // 'hä' (3 bytes)
-        assertEquals(3, UnicodeHelper.fallbackUnicodeFrontIndex(text, 4)) // 'häl' (4 bytes)
+    fun testUnitsAfter() {
+        val text = "hä👋o"
+        assertEquals(1, UnicodeHelper.unitsAfter(text, 1)) // 'h'
+        assertEquals(2, UnicodeHelper.unitsAfter(text, 2)) // 'h' + half of 'ä' -> includes 'ä'
+        assertEquals(2, UnicodeHelper.unitsAfter(text, 3)) // 'hä'
+        assertEquals(4, UnicodeHelper.unitsAfter(text, 7)) // 'hä👋'
+        assertEquals(5, UnicodeHelper.unitsAfter(text, 100))
     }
 
     // --- BackspaceHelper Tests ---
+    // Expected values are those of the engine's processBackspaceAllowance.
+
+    private fun remaining(text: String, mode: String?, single: Boolean = true) =
+        text.dropLast(BackspaceHelper.charsToDelete(text, mode, single))
 
     @Test
-    fun testBackspaceSingleChar() {
-        assertEquals(1, BackspaceHelper.fallbackBackspace("abc", null, true))
-        assertEquals(1, BackspaceHelper.fallbackBackspace("hello", null, false))
+    fun testBackspaceTapDeletesWord() {
+        assertEquals("Hello ", remaining("Hello world", null, single = false))
+        assertEquals("Hello world", remaining("Hello world ", null, single = false))
+        assertEquals("How are you", remaining("How are you?", null, single = false))
+        assertEquals("", remaining("it's", null, single = false))
+        assertEquals("hi ", remaining("hi 👋", null, single = false))
+        assertEquals("", remaining("", null, single = false))
     }
 
     @Test
-    fun testBackspaceSurrogateEmoji() {
-        val withEmoji = "hello👋"
-        // Should delete 2 chars (the surrogate pair)
-        assertEquals(2, BackspaceHelper.fallbackBackspace(withEmoji, null, true))
+    fun testBackspaceSlideDeletesCharacters() {
+        assertEquals("Hello worl", remaining("Hello world", null))
+        assertEquals("hello", remaining("hello👋", null)) // both halves of the emoji
+        assertEquals("नमस्त", remaining("नमस्ते", null)) // only the vowel sign
     }
 
     @Test
-    fun testBackspaceSentence() {
-        val text = "Hello world. How are you?"
-        val toDelete = BackspaceHelper.fallbackBackspace(text, "S", false)
-        // Should delete " How are you?"
-        assertEquals(13, toDelete)
-
-        // Without trailing question mark
-        val text2 = "Hello world. How are you"
-        val toDelete2 = BackspaceHelper.fallbackBackspace(text2, "S", false)
-        assertEquals(12, toDelete2)
-
-        // Only one sentence
-        val text3 = "Only one sentence."
-        assertEquals(text3.length, BackspaceHelper.fallbackBackspace(text3, "S", false))
-    }
-
-    @Test
-    fun testBackspaceLine() {
-        val text = "First line\nSecond line"
-        val toDelete = BackspaceHelper.fallbackBackspace(text, "L", false)
-        // Should delete "Second line"
-        assertEquals("Second line".length, toDelete)
-
-        // Line with trailing newline
-        val text2 = "First line\nSecond line\n"
-        val toDelete2 = BackspaceHelper.fallbackBackspace(text2, "L", false)
-        assertEquals("Second line\n".length, toDelete2)
-    }
-
-    @Test
-    fun testBackspaceWordCount() {
-        val text = "one two three four"
-        val toDelete = BackspaceHelper.fallbackBackspace(text, "X:2", false)
-        // Should delete "three four" (plus space)
-        val remaining = text.substring(0, text.length - toDelete)
-        assertEquals("one two ", remaining)
-    }
-
-    @Test
-    fun testBackspaceNoopModes() {
-        assertEquals(0, BackspaceHelper.fallbackBackspace("abc", "C", false))
-        assertEquals(0, BackspaceHelper.fallbackBackspace("abc", ". ", false))
+    fun testBackspaceModes() {
+        assertEquals("Hello world.".dropLast(1), remaining("Hello world. How are you", "S"))
+        assertEquals("one", remaining("one\ntwo three", "L"))
+        assertEquals("", remaining("no line break", "L"))
+        assertEquals("one two thr", remaining("one two three", "X:2"))
+        assertEquals("ab ", remaining("ab cd  ", "emjf"))
+        assertEquals("ab ", remaining("ab 👋", "emjf"))
+        assertEquals("abc", remaining("abc", "C"))
+        assertEquals("abc", remaining("abc", ". "))
     }
 
     // --- TextSyncController End-to-End Tests ---
@@ -255,7 +228,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection()
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(-1, -1, "", "", "", ic) { events.add(it) }
+        controller.onStartInputView(-1, -1, "", "", ic) { events.add(it) }
         assertEquals(0, controller.selectionStart)
         assertEquals(0, controller.selectionEnd)
         assertFalse(controller.hasCandidate)
@@ -294,7 +267,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("hte", 3, 3)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(3, 3, "hte", "", "", ic) { events.add(it) }
+        controller.onStartInputView(3, 3, "hte", "", ic) { events.add(it) }
         assertEquals(3, controller.selectionStart)
 
         // Replace "hte" with "the" (3 bytes back)
@@ -312,7 +285,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection()
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(0, 0, "", "", "", ic) { events.add(it) }
+        controller.onStartInputView(0, 0, "", "", ic) { events.add(it) }
 
         // Start composing "typing"
         controller.processOperation(TextOp.MarkLiquid("typing"), null, ic, null, { events.add(it) }, {})
@@ -332,7 +305,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("Hello!", 6, 6)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(6, 6, "Hello!", "", "", ic) { events.add(it) }
+        controller.onStartInputView(6, 6, "Hello!", "", ic) { events.add(it) }
 
         controller.processOperation(TextOp.SimpleBackspace(true), null, ic, null, { events.add(it) }, {})
         assertEquals("Hello", ic.currentText)
@@ -346,7 +319,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("Hello beautiful world", 6, 15)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(6, 15, "Hello ", "beautiful", " world", ic) { events.add(it) }
+        controller.onStartInputView(6, 15, "Hello ", "beautiful", ic) { events.add(it) }
         assertTrue(controller.hasSelection)
 
         controller.processOperation(TextOp.SimpleBackspace(false), null, ic, null, { events.add(it) }, {})
@@ -361,12 +334,12 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("One two three", 3, 3)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(3, 3, "One", "", " two three", ic) { events.add(it) }
+        controller.onStartInputView(3, 3, "One", "", ic) { events.add(it) }
         events.clear()
 
         // User taps at index 7 (after "two")
         ic.setSelection(7, 7)
-        controller.onUpdateSelection(3, 3, 7, 7, -1, -1, ic) { events.add(it) }
+        controller.onUpdateSelection(7, 7, -1, -1, ic) { events.add(it) }
 
         assertEquals(1, events.size)
         val selEvent = events[0] as TextBoxEvent.Selection
@@ -382,7 +355,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection()
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(0, 0, "", "", "", ic) { events.add(it) }
+        controller.onStartInputView(0, 0, "", "", ic) { events.add(it) }
 
         // Type "cat"
         controller.processOperation(TextOp.MarkLiquid("cat"), null, ic, null, { events.add(it) }, {})
@@ -402,7 +375,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("First word, second word", 5, 5)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(5, 5, "First", "", " word, second word", ic) { events.add(it) }
+        controller.onStartInputView(5, 5, "First", "", ic) { events.add(it) }
 
         // Move 6 bytes forward
         controller.performSetSelection(0, 6, false, false, ic) { events.add(it) }
@@ -416,7 +389,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("", 0, 0)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(0, 0, "", "", "", ic) { events.add(it) }
+        controller.onStartInputView(0, 0, "", "", ic) { events.add(it) }
         controller.processOperation(TextOp.SimpleBackspace(true), null, ic, null, { events.add(it) }, {})
 
         // In JVM unit test environment with returnDefaultValues = true, KeyEvent getters return default values,
@@ -430,7 +403,7 @@ class SoftKeyboardTest {
         val ic = MockInputConnection("Hello👋", 7, 7)
         val events = mutableListOf<TextBoxEvent>()
 
-        controller.onStartInputView(7, 7, "Hello👋", "", "", ic) { events.add(it) }
+        controller.onStartInputView(7, 7, "Hello👋", "", ic) { events.add(it) }
         controller.processOperation(TextOp.SimpleBackspace(true), null, ic, null, { events.add(it) }, {})
 
         // Emoji 👋 is 2 chars, so length drops by 2 to "Hello"
@@ -448,5 +421,200 @@ class SoftKeyboardTest {
         val wordDes = event as TextBoxEvent.WordDestruction
         assertEquals("apple", wordDes.destroyedWord)
         assertEquals("apples", wordDes.destroyedString)
+    }
+
+    // --- Behavior of the keyboard's gestures, with the operations the engine sends for them ---
+
+    /** A field with the controller attached; `|` marks the cursor, `[ ]` the selection, `< >` the word being typed. */
+    private class Field(text: String) {
+        val controller = TextSyncController()
+        val events = mutableListOf<TextBoxEvent>()
+        val ic = MockInputConnection(text.replace("|", ""), text.indexOf('|'))
+        var editorInfo = EditorInfo().apply { imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION }
+        val specials = mutableListOf<String>()
+
+        init {
+            controller.onStartInputView(ic.selStart, ic.selEnd, null, null, ic) { events.add(it) }
+        }
+
+        fun send(vararg ops: TextOp): Field {
+            controller.processTextOps(ConcurrentLinkedQueue(ops.toList()), ic, editorInfo, { events.add(it) }, { specials.add(it) })
+            return this
+        }
+
+        fun select(start: Int, end: Int) = apply {
+            ic.setSelection(start, end)
+            controller.didProcessTextOps = false
+            controller.lastTextOpTimeMillis = 0
+            controller.onUpdateSelection(start, end, -1, -1, ic) { events.add(it) }
+        }
+
+        val lastSelection get() = events.last { it is TextBoxEvent.Selection } as TextBoxEvent.Selection
+
+        override fun toString(): String {
+            // What the controller believes must be what the field shows.
+            assertEquals(ic.selStart to ic.selEnd, controller.selectionStart to controller.selectionEnd)
+            assertEquals(ic.compStart to ic.compEnd, controller.candidateStart to controller.candidateEnd)
+            val min = minOf(ic.selStart, ic.selEnd)
+            val max = maxOf(ic.selStart, ic.selEnd)
+            return buildString {
+                for (i in 0..ic.buffer.length) {
+                    if (i == ic.compStart) append('<')
+                    if (i == ic.compEnd) append('>')
+                    if (min == max && i == min) append('|')
+                    if (min != max && i == min) append('[')
+                    if (min != max && i == max) append(']')
+                    if (i < ic.buffer.length) append(ic.buffer[i])
+                }
+            }
+        }
+    }
+
+    private fun setSel(start: Int, end: Int, fromStart: Boolean = false, signal: Boolean = true) =
+        TextOp.SetSelection(start, end, fromStart, signal)
+
+    private val jump = arrayOf(setSel(5000, 5000), setSel(5000, 5000), setSel(5000, 5000))
+
+    @Test
+    fun testBackspaceTapTakesWholeWord() {
+        assertEquals("Hello |", Field("Hello world|").send(TextOp.SimpleBackspace(false)).toString())
+        assertEquals("Hello world|", Field("Hello world |").send(TextOp.SimpleBackspace(false)).toString())
+    }
+
+    @Test
+    fun testEngineHearsOfBackspace() {
+        val field = Field("Hello world|").send(TextOp.SimpleBackspace(false))
+        assertEquals("Hello ", field.lastSelection.textBefore)
+    }
+
+    @Test
+    fun testSpacebarSlideMovesCursorAndTellsEngine() {
+        val field = Field("wave 👋 hi|").send(setSel(-2, -2))
+        assertEquals("wave 👋 |hi", field.toString())
+        field.send(setSel(-5, -5))
+        assertEquals("wave |👋 hi", field.toString())
+        assertEquals("wave ", field.lastSelection.textBefore)
+        assertEquals("👋 hi", field.lastSelection.textAfter)
+        assertEquals("wave 👋| hi", field.send(setSel(4, 4)).toString())
+    }
+
+    @Test
+    fun testRetypeWordAndReturn() {
+        // Tap "world" in the top bar, "retype", type "big", then ">>".
+        val field = Field("Hello world cat | tail")
+        field.send(setSel(-10, -5, fromStart = true), TextOp.MuCommand("retypebksp"), TextOp.RequestSelection)
+        assertEquals("Hello | cat  tail", field.toString())
+        field.send(TextOp.MarkLiquid("big"))
+        assertEquals("Hello <big>| cat  tail", field.toString())
+        field.send(*jump)
+        assertEquals("Hello big cat | tail", field.toString())
+        assertEquals("", field.lastSelection.currentWord)
+        // Nothing to return to any more: on to the end.
+        field.send(TextOp.RequestSelection).send(*jump)
+        assertEquals("Hello big cat  tail|", field.toString())
+    }
+
+    @Test
+    fun testSelectionMode() {
+        val field = Field("one two three four|")
+        field.controller.selectionMode = true
+        assertEquals("one two three[ four]", field.send(setSel(-3, -3), setSel(-2, -2)).toString())
+        assertEquals("one two three f[our]", field.send(setSel(2, 2)).toString())
+        field.controller.selectionMode = false
+        assertEquals("one two three f|", field.send(TextOp.SimpleBackspace(false)).toString())
+    }
+
+    @Test
+    fun testEnginesOwnWordDeleteTakesSelection() {
+        // The engine can also delete a word by selecting and emptying it.
+        val wordDelete = arrayOf(setSel(-5, 0, signal = false), TextOp.MarkLiquid(""), setSel(0, 0))
+        assertEquals("one two |", Field("one two three|").send(*wordDelete).toString())
+        assertEquals("one two three|", Field("one two three four|").select(13, 18).send(*wordDelete).toString())
+    }
+
+    @Test
+    fun testSelectedTextIsNotTheTypedWord() {
+        val field = Field("one two three|").select(4, 7)
+        assertEquals("", field.lastSelection.currentWord)
+        assertEquals("one ", field.lastSelection.textBefore)
+        assertEquals(" three", field.lastSelection.textAfter)
+        assertEquals("one <x>| three", field.send(TextOp.MarkLiquid("x")).toString())
+    }
+
+    @Test
+    fun testReplaceEarlierWordKeepsWordBeingTyped() {
+        val field = Field("Hello world | tail").send(TextOp.MarkLiquid("cat"))
+        field.send(TextOp.BackspaceReplacement(6, "world", "wor👋"))
+        assertEquals("Hello wor👋 <cat>| tail", field.toString())
+    }
+
+    @Test
+    fun testEnterActionAddsNoText() {
+        val field = Field("query|")
+        field.editorInfo.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        assertEquals("query|", field.send(TextOp.Solidify("\n")).toString())
+        field.editorInfo.imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        assertEquals("query\n|", field.send(TextOp.Solidify("\n")).toString())
+    }
+
+    @Test
+    fun testTextCommandAddsNoText() {
+        val field = Field("ab|").send(TextOp.Solidify("<{k DEL}>"))
+        assertEquals("ab|", field.toString())
+        assertEquals(listOf("k DEL"), field.specials)
+    }
+
+    @Test
+    fun testEngineRestartKeepsUnfinishedWord() {
+        val field = Field("Hello |").send(TextOp.MarkLiquid("wor"))
+        field.controller.onEngineRestart(field.ic) { field.events.add(it) }
+        assertEquals("Hello wor|", field.toString())
+        assertEquals("Hello wor", field.lastSelection.textBefore)
+    }
+
+    @Test
+    fun testContextIsNeverCutInsideAnEmoji() {
+        val field = Field("👋".repeat(150) + "a|a" + "👋".repeat(150))
+        val before = field.lastSelection.textBefore
+        val after = field.lastSelection.textAfter
+        assertEquals("👋".repeat(99) + "a", before)
+        assertEquals("a" + "👋".repeat(99), after)
+    }
+
+    @Test
+    fun testNoFieldResetsEngine() {
+        val events = mutableListOf<TextBoxEvent>()
+        TextSyncController().onUpdateSelection(1, 1, -1, -1, null) { events.add(it) }
+        assertEquals(listOf<TextBoxEvent>(TextBoxEvent.Reset), events)
+    }
+
+    @Test
+    fun testAppClearsTextWhileKeyboardHoldsOldSelection() {
+        // A chat box emptied by "send": each operation arrives before Android
+        // has reported the new selection.
+        val ops = listOf(
+            arrayOf<TextOp>(TextOp.RequestSelection),
+            arrayOf<TextOp>(TextOp.SimpleBackspace(false)),
+            arrayOf<TextOp>(TextOp.BackspaceModed("S")),
+            arrayOf<TextOp>(setSel(-1, -1)),
+            arrayOf<TextOp>(setSel(3, 3)),
+            arrayOf(setSel(-10, -5, fromStart = true), TextOp.MuCommand("retypebksp"), TextOp.RequestSelection),
+            arrayOf<TextOp>(TextOp.BackspaceReplacement(6, "world", "word")),
+            arrayOf<TextOp>(TextOp.DragCursorMove(-1, 0, false)),
+            arrayOf<TextOp>(*jump),
+            arrayOf<TextOp>(TextOp.MarkLiquid("x")),
+            arrayOf<TextOp>(TextOp.Solidify("x ")),
+        )
+        for (op in ops) for (typing in listOf(false, true)) {
+            val field = Field("Hello world and more|")
+            if (typing) field.send(TextOp.MarkLiquid("word"))
+            field.ic.buffer.clear()
+            field.ic.setSelection(0, 0)
+            field.ic.finishComposingText()
+            field.send(*op)
+            field.controller.onUpdateSelection(field.ic.selStart, field.ic.selEnd, field.ic.compStart, field.ic.compEnd, field.ic) {}
+            field.send(TextOp.Solidify("ok "))
+            assertTrue(field.toString(), field.ic.currentText.endsWith("ok "))
+        }
     }
 }
