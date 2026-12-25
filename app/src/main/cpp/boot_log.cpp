@@ -45,6 +45,13 @@ void bootLogEnd() {
   g_active = false;
 }
 
+void bootLogClear() {
+  std::lock_guard<std::mutex> lock(g_lock);
+  g_lines.clear();
+  g_startMs = g_endMs = nowMs();
+  g_active = false;
+}
+
 bool bootLogging() { return g_active.load(std::memory_order_relaxed); }
 
 void bootLog(BootLine kind, const std::string& text) {

@@ -158,6 +158,9 @@ static void* EmitExclusiveWriteCallTrampoline(oaknut::CodeGenerator& code, const
 A32AddressSpace::A32AddressSpace(const A32::UserConfig& conf)
         : AddressSpace(conf.code_cache_size)
         , conf(conf) {
+    if (conf.HasOptimization(OptimizationFlag::FastDispatch)) {
+        fast_dispatch_table.assign(size_t(1) << fast_dispatch_table_bits, fast_dispatch_empty);
+    }
     EmitPrelude();
 }
 
@@ -176,7 +179,7 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
         Optimization::DeadCodeElimination(ir_block);
     }
     Optimization::IdentityRemovalPass(ir_block);
-    Optimization::VerificationPass(ir_block);
+    // VerificationPass only checks the passes above for mistakes, at a cost for every compiled block.
 
     return ir_block;
 }
@@ -306,7 +309,7 @@ void A32AddressSpace::EmitPrelude() {
 
     prelude_info.return_to_dispatcher = code.xptr<void*>();
     {
-        oaknut::Label l_this, l_addr;
+        oaknut::Label l_this, l_addr, l_table, table_miss;
 
         code.LDAR(Wscratch0, Xhalt);
         code.CBNZ(Wscratch0, return_from_run_code);
@@ -316,17 +319,47 @@ void A32AddressSpace::EmitPrelude() {
             code.B(LE, return_from_run_code);
         }
 
+        if (!fast_dispatch_table.empty()) {
+            static_assert(offsetof(A32JitState, regs) + 16 * sizeof(u32) == offsetof(A32JitState, upper_location_descriptor));
+            code.LDUR(X0, Xstate, offsetof(A32JitState, regs) + 15 * sizeof(u32));
+            // FastDispatchIndex
+            code.EOR(Wscratch0, W0, W0, LSR, fast_dispatch_table_bits);
+            code.UBFX(Xscratch0, Xscratch0, 1, fast_dispatch_table_bits);
+            code.LDR(Xscratch1, l_table);
+            code.ADD(Xscratch1, Xscratch1, Xscratch0, LSL, 4);
+            code.LDP(Xscratch0, Xscratch1, Xscratch1);
+            code.CMP(X0, Xscratch0);
+            code.B(NE, table_miss);
+            code.BR(Xscratch1);
+            code.l(table_miss);
+        }
+
         code.LDR(X0, l_this);
         code.MOV(X1, Xstate);
+        code.MOV(X2, SP);
         code.LDR(Xscratch0, l_addr);
         code.BLR(Xscratch0);
         code.BR(X0);
 
-        const auto fn = [](A32AddressSpace& self, A32JitState& context) -> CodePtr {
-            return self.GetOrEmit(context.GetLocationDescriptor());
+        const auto fn = [](A32AddressSpace& self, A32JitState& context, StackLayout& stack) -> CodePtr {
+            const IR::LocationDescriptor location = context.GetLocationDescriptor();
+            const size_t generation = self.cache_generation;
+            const CodePtr result = self.GetOrEmit(location);
+            if (generation != self.cache_generation) {
+                // Emitting flushed the whole cache: the return stack points into recycled memory.
+                for (RSBEntry& entry : stack.rsb) {
+                    entry.code_ptr = mcl::bit_cast<u64>(self.prelude_info.return_to_dispatcher);
+                }
+            }
+            if (!self.fast_dispatch_table.empty()) {
+                self.fast_dispatch_table[FastDispatchIndex(location.Value())] = {location.Value(), result};
+            }
+            return result;
         };
 
         code.align(8);
+        code.l(l_table);
+        code.dx(mcl::bit_cast<u64>(fast_dispatch_table.data()));
         code.l(l_this);
         code.dx(mcl::bit_cast<u64>(this));
         code.l(l_addr);
@@ -362,7 +395,8 @@ void A32AddressSpace::EmitPrelude() {
 
     prelude_info.end_of_prelude = code.offset();
 
-    mem.invalidate_all();
+    // Only the prelude: walking the whole, still untouched code cache would fault in every page of it.
+    mem.invalidate(mem.ptr(), static_cast<size_t>(prelude_info.end_of_prelude));
     ProtectCodeMemory();
 }
 

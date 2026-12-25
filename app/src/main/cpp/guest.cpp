@@ -393,6 +393,13 @@ uint32_t Guest::symbol(const std::string& mangled) const {
   return it == defined_.end() ? 0 : it->second;
 }
 
+bool Guest::isEngineCode(uint32_t addr) const {
+  if (addr >= kNative && addr < kNative + sizeof(kFastlibcBlob)) return true;
+  for (const auto& r : codeRegions_)
+    if (addr >= r.begin && addr < r.end) return true;
+  return false;
+}
+
 uint32_t Guest::importData(const std::string& name) const {
   auto it = imports_.find(name);
   return it == imports_.end() ? 0 : it->second.stub;

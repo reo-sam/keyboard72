@@ -123,6 +123,9 @@ class Guest : public CpuHost {
   // --- execution ---------------------------------------------------------
   // Call guest code (AAPCS words). Re-entrant: thunks may call back in.
   uint64_t call(uint32_t addr, const std::vector<uint32_t>& args);
+  bool isEngineCode(uint32_t addr) const;
+  std::vector<uint64_t> compiledBlocks() const { return cpu_->compiledBlocks(); }
+  void precompile(const uint64_t* blocks, size_t count) { cpu_->precompile(blocks, count); }
   const char* cpuName() const { return cpu_->name(); }
   uint32_t reg(int r) const { return cpu_->reg(r); }
   void setReg(int r, uint32_t v) { cpu_->setReg(r, v); }

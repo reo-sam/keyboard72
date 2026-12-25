@@ -13,6 +13,9 @@ enum class BootLine : char { Step = 'S', Info = 'I', Engine = 'E' };
 
 void bootLogBegin();
 void bootLogEnd();
+// Drops the lines and stops the clock: the engine was started ahead of time and
+// the boot screen, if it comes up, is about what follows.
+void bootLogClear();
 bool bootLogging();
 void bootLog(BootLine kind, const std::string& text);
 // Lines numbered `next` and later, one per line as "kind<TAB>ms<TAB>text"

@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace nin {
 
@@ -54,6 +55,9 @@ class Cpu {
   // was reported through CpuHost::onFault.
   virtual bool run(uint32_t pc) = 0;
   virtual void stop() = 0;
+  // Blocks translated so far, and translating them ahead of time (startup_profile.h).
+  virtual std::vector<uint64_t> compiledBlocks() = 0;
+  virtual void precompile(const uint64_t* blocks, size_t count) = 0;
   virtual void invalidateCode(uint32_t, uint32_t) {}
 };
 
