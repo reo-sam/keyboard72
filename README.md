@@ -93,6 +93,11 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   [research/wordlist](research/wordlist/README.md)
 - The first start after this update takes a few seconds longer, because the engine builds its dictionary again
 
+### 72.0.8
+
+- The manual explains the launch page: every kind of input field, its three choices, Incognito, Reset defaults, Extras
+  and the crash report
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

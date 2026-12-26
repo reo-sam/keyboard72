@@ -235,11 +235,56 @@ Gear, then LANGUAGE or LAYOUTS.
 ## What backspace does
 Gear, MORE, Backspace. "ALWAYS delete only a single character" makes a tap remove one letter instead of a word.
 
-## Touch feedback
-In this app, under Extras: off, light or strong.
+# The app's own page
 
-## Passwords and other fields
-Password and PIN fields are private: nothing in them is learned or suggested. In this app, Input fields lets you choose this for each kind of field.
+## What is on this page
+The page with OPEN MANUAL opens from the {app} icon and holds what the keyboard's own menus lack. Everything else is in the keyboard, under the gear.
+Setup: both lines should say OK. If not, tap the button beside them.
+Test: a box to try the keyboard in.
+Backup and restore: see "Looking after it".
+Extras and Input fields: see below.
+Crash report: see "It closed or froze".
+
+## Extras
+Haptics is the short buzz on each key: off, light or strong. "Restart engine" starts the keyboard afresh when it looks wrong or stuck. Words and settings stay.
+
+## Input fields
+Every app tells the keyboard what a box is for: a message, a search, a password. Here you choose how the keyboard opens in each kind. Tap a line with + to see its three choices. A change counts from the next time you tap into such a box. You can leave all of this as it is.
+
+## First choice: which keys open
+Slidemode: the usual keys, with slides and corrections.
+Peckmode: every tap types exactly that letter, with @, / and .com on top.
+123: the page of numbers and symbols.
+Numpad: large number keys.
+You can still switch by hand in the box itself.
+
+## Second choice: Learn or Private
+Learn: new words are remembered. In Peckmode nothing is learned either way.
+Private: nothing is learned, and the word you are typing shows as stars in the top bar. Choose it for Names or Email addresses if you do not want those remembered.
+Private does not stop corrections, only Peckmode does. So keep Passwords on Peckmode.
+
+## Third choice: Action or Enter
+This changes only the picture on the enter key. Action shows what the key will do, such as a magnifying glass for search or a paper plane for send. Enter always shows the plain arrow. The key does the same with both, since the app decides that.
+
+## The kinds of input field
+Text: any ordinary box, and all that fit nowhere else.
+Messages: chats and email subjects. A chat app that does not call its box a message gets the Text line.
+Search: search boxes.
+Names, Postal addresses, Email addresses, Web addresses: mostly in forms.
+Passwords: Peckmode and Private.
+PINs: Numpad and Private.
+Numbers, Phone numbers: Numpad.
+Dates and times: 123.
+Raw key fields: terminals and some games that take bare key presses. Peckmode and Private.
+
+## Incognito
+For boxes where the app asks keyboards not to learn, as private browser tabs do. It starts on Learn, so that request is ignored. Set it to Private and such boxes are private whatever their own line says. The keys stay those of their own line.
+
+## Reset defaults
+At the bottom of Input fields. It puts all these lines back as they came and touches nothing else. Lines you changed are orange.
+
+## Not in the backups
+Haptics and Input fields stay through an update, but no export holds them. After a new install, set them again.
 
 # Looking after it
 
@@ -259,7 +304,7 @@ Choose the kind, tap Import and pick the file. The keyboard then asks: USE DATA 
 Open the new APK and tap Update. Your words and settings stay. Never uninstall first, that erases them. If Android offers no Update, stop and keep the app you have.
 
 ## It closed or froze
-In this app, Crash report says why and in which app it happened. It holds nothing you typed and leaves the phone only if you share it.
+In this app, tap OPEN REPORT under Crash report. It says why and in which app it happened. Save makes a file, Share sends it to an app you pick. It holds nothing you typed and leaves the phone only if you share it.
 
 ## A limit to know
 About 28 slides in one word, with no space, stops the keyboard. It comes back by itself, but the word is lost.

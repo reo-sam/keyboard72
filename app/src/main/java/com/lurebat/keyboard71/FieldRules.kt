@@ -31,7 +31,7 @@ object FieldRules {
 
     enum class Privacy(val label: String) {
         LEARN("Learn"),
-        PRIVATE("Private"),  // the engine's password mode: no learning and no suggestions
+        PRIVATE("Private"),  // the engine's password mode: no learning, stars for the word being typed
     }
 
     enum class Enter(val label: String) {
@@ -113,8 +113,8 @@ object FieldRules {
         val incognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         val private = rule.privacy == Privacy.PRIVATE ||
                 (incognito && (rules[Group.INCOGNITO] ?: Group.INCOGNITO.default).privacy == Privacy.PRIVATE)
-        // Password mode also stops word correction; peck mode outside it keeps
-        // the engine's URL mode, as for addresses.
+        // Password mode stops learning, not correction in slidemode; the peck
+        // board stops that. Peck mode outside it keeps the engine's URL mode.
         val mode = when {
             private -> "passwd"
             rule.board == Board.PECK -> "uri"
