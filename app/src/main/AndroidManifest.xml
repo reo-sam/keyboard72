@@ -8,12 +8,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <application android:label="${appLabel}" android:icon="@mipmap/ic_launcher">
         <activity android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:name=".NINActivity" android:launchMode="singleTask" android:configChanges="orientation|keyboardHidden"
-                android:exported="true">
+                android:exported="true"/>
+        <!-- The app drawer's entry. Some launchers keep an entry where its first name put it, so
+             after a rename the app stays under the old letter. An entry of another name is sorted
+             anew: if appLabel changes again, change this name too. NINActivity itself stays, for
+             home screen icons that point to it. -->
+        <activity-alias android:name=".Nin4life" android:targetActivity=".NINActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
         <activity
                 android:name="com.lurebat.keyboard71.tasker.KeyboardActionActivity"
                 android:exported="true"
