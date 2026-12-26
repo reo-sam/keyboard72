@@ -7,6 +7,7 @@
 // host "thunks"; see bionic_hle.cpp, gles_bridge.cpp, jni_bridge.cpp.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -140,6 +141,12 @@ class Guest : public CpuHost {
   void retF(float f) { uint32_t w; std::memcpy(&w, &f, 4); ret32(w); }
   void retD(double d) { uint64_t w; std::memcpy(&w, &d, 8); ret64(w); }
   [[noreturn]] void fatal(const std::string& what);
+  // Remembers which of the engine's own checks fails, for fatal(): what follows
+  // is only a raise(). `check` is in the engine's constants, or it is left out.
+  void watchAssertions();
+  // The import called last and from where; for a call that does not come back.
+  // From any thread, as long as the engine stays loaded.
+  std::string lastImport() const;
 
   // A table of `count` 8-byte trap stubs at `address` (e.g. JNIEnv functions);
   // calling stub i invokes handler(guest, i).
@@ -159,7 +166,7 @@ class Guest : public CpuHost {
  private:
   void onImport(uint32_t index);
   void installKuser();
-  void logGuestBacktrace();
+  std::string logGuestBacktrace();
   void writeTrap(uint32_t address, uint32_t number);
   struct SymbolRange { uint32_t begin, end; std::string name; };
   const SymbolRange* findSymbol(uint32_t addr) const;
@@ -182,6 +189,8 @@ class Guest : public CpuHost {
   uint32_t imageEnd_ = 0;
   uint32_t mallocFn_ = 0, freeFn_ = 0;
   int depth_ = 0;
+  std::string failedCheck_;
+  std::atomic<uint32_t> lastImport_{0}, lastCaller_{0};
   std::string pendingError_;
   std::vector<TrapHandler> trapTables_;
 };

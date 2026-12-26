@@ -8,6 +8,7 @@
 #include <sys/mman.h>
 
 #include "boot_log.h"
+#include "crash_note.h"
 #include "fastlibc_blob.h"
 #include "log.h"
 
@@ -89,17 +90,45 @@ void Guest::writeTrap(uint32_t address, uint32_t number) {
 
 void Guest::fatal(const std::string& what) {
   NIN_LOGE("FATAL: %s", what.c_str());
-  if (depth_ > 0) logGuestBacktrace();
+  const std::string reason = what + "\n" + (failedCheck_.empty() ? "" : "failed check: " + failedCheck_ + "\n");
+  // First without the backtrace, in case making that fails.
+  writeCrashNote(reason);
+  if (depth_ > 0) writeCrashNote(reason + logGuestBacktrace());
   std::abort();
+}
+
+void Guest::watchAssertions() {
+  // Shing::reportAssert(const char* file, int line, const char* date, const char* time, const char* check, const std::string& message)
+  constexpr const char* kReportAssert = "_ZN5Shing12reportAssertEPKciS1_S1_S1_RKSs";
+  const uint32_t original = symbol(kReportAssert), stub = kStubs + 0x9000;
+  if (!original) return;
+  addTrapTable(stub, 1, [this, original](Guest&, uint32_t) {
+    auto constant = [this](uint32_t p) {
+      return p >= kImageBase && p < imageEnd_ ? str(p).substr(0, 200) : std::string("?");
+    };
+    // The message is left out: it can hold anything.
+    failedCheck_ = constant(r32(reg(kSP))) + " at " + constant(reg(kR0)) + ":" + std::to_string(int32_t(reg(kR1)));
+    setReg(kR12, original);
+  });
+  w32(stub + 4, 0xe12fff1c);  // bx ip
+  redirect(kReportAssert, stub);
+}
+
+std::string Guest::lastImport() const {
+  const uint32_t index = lastImport_.load(std::memory_order_relaxed);
+  if (index >= stubNames_.size()) return {};
+  return stubNames_[index] + " from " + symbolize(lastCaller_.load(std::memory_order_relaxed));
 }
 
 // The engine is built without frame pointers, so this scans the guest stack
 // for words that look like return addresses: inside the engine's code and
 // right after a call instruction (ARM BL/BLX, Thumb BL/BLX). A heuristic (stale
 // frames can show up), but enough to place a crash in a device log.
-void Guest::logGuestBacktrace() {
+// Returns what it logged.
+std::string Guest::logGuestBacktrace() {
   uint32_t sp = reg(kSP);
   NIN_LOGE("  pc %s | lr %s | sp %#x", symbolize(reg(kPC)).c_str(), symbolize(reg(kLR)).c_str(), sp);
+  std::string lines = "pc " + symbolize(reg(kPC)) + "\nlr " + symbolize(reg(kLR)) + "\n";
   int shown = 0;
   for (uint32_t a = sp; a < sp + 4096 && a + 4 <= kStack + kStackSize && shown < 16; a += 4) {
     if (a < kStack) continue;
@@ -115,8 +144,12 @@ void Guest::logGuestBacktrace() {
       call = (insn & 0x0f000000) == 0x0b000000 || (insn & 0xfe000000) == 0xfa000000 ||
              (insn & 0x0ffffff0) == 0x012fff30;
     }
-    if (call) NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str()), shown++;
+    if (!call) continue;
+    NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str());
+    lines += "stack " + symbolize(w) + "\n";
+    shown++;
   }
+  return lines;
 }
 
 std::string Guest::stdstring(uint32_t obj) const {
@@ -542,6 +575,8 @@ void Guest::onTrap(uint32_t number) {
 void Guest::onImport(uint32_t index) {
   if (index >= stubThunks_.size()) fatal("bad import trap");
   importCalls++;
+  lastImport_.store(index, std::memory_order_relaxed);
+  lastCaller_.store(reg(kLR), std::memory_order_relaxed);
   static const bool trace = std::getenv("NIN_TRACE_IMPORTS") != nullptr;
   if (trace) NIN_LOGI("import %s from %#x", stubNames_[index].c_str(), reg(kLR));
   Thunk& t = stubThunks_[index];

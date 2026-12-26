@@ -74,4 +74,10 @@ public class NINLib {
     public static native byte[] backupExport(int kind);
 
     public static native int backupImport(byte[] text);
+
+    // Keyboard 72: where to write down why the engine stopped the app, and what
+    // it is running now, null if nothing (see CrashReport).
+    public static native void setCrashNoteFile(String path);
+
+    public static native String engineBusy();
 }

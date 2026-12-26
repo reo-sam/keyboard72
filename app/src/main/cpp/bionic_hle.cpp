@@ -330,7 +330,7 @@ std::string cFormat(Guest& g, const char* fmt, Args& a) {
         a.u32();
         break;
       default:
-        g.fatal(std::string("unsupported printf conversion in: ") + fmt);
+        g.fatal("unsupported printf conversion, called from " + g.symbolize(g.reg(kLR)));
     }
   }
   return out;

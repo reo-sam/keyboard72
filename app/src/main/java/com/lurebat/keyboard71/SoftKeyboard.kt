@@ -59,6 +59,7 @@ class SoftKeyboard : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         keyboard = this
+        CrashReport.install(this)
         // The engine takes a second or more to start. Android usually creates the
         // service well before the keyboard is first shown, so start it now, in the
         // background. The list of code to prepare goes with the app's version.
@@ -84,6 +85,12 @@ class SoftKeyboard : InputMethodService() {
     }
 
     private val rulesScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        NINView.checkTouches(hiding = true)
+        CrashReport.setPlace(this, null)
+    }
 
     override fun onDestroy() {
         rulesScope.cancel()
@@ -148,6 +155,7 @@ class SoftKeyboard : InputMethodService() {
         super.onStartInputView(attribute, restarting)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !restarting) inlineStrip.clear()
         bootScreen?.watch()
+        CrashReport.setPlace(this, attribute.packageName)
 
         Log.d("SoftKeyboard",
             "------------ jormoust Editor Info : ${attribute.packageName} | ${attribute.fieldName}|${attribute.inputType}"

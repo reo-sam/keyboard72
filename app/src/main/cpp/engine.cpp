@@ -52,7 +52,11 @@ void patchVersionLabels(Guest& g, const std::string& label) {
 
 void Engine::boot(const std::vector<uint8_t>& image) {
   const bool emoji = colorEmojiRequested();
-  guest_.loadElf(image, emoji ? emojiHookSymbols() : std::vector<std::string>());
+  std::vector<std::string> hooked{"_ZN5Shing12reportAssertEPKciS1_S1_S1_RKSs"};
+  if (emoji)
+    for (std::string& name : emojiHookSymbols()) hooked.push_back(std::move(name));
+  guest_.loadElf(image, hooked);
+  guest_.watchAssertions();
   if (diagnosticBypassRequested()) installDiagnosticBypass(guest_, image);
   if (jniSyncBypassRequested()) installJniSyncBypass(guest_, image);
   if (floatDispatchRequested()) installFloatDispatch(guest_, image);

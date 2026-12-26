@@ -265,6 +265,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
             )
         }
         wakeRenderer()
+        watchTouches()
         return true
     }
 
@@ -356,6 +357,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
             // Not yet drawn anywhere: only loaded, by NINLib.preload.
             if (engineContext == null || engineContext === ContextFactory.eglContext) return
             Log.w(TAG, "OpenGL context lost; restarting the engine")
+            CrashReport.event("Android took the graphics away; the engine was started again", false, emptyList())
             stopEngine()
             SoftKeyboard.keyboard?.resendField()  // relayed once onSurfaceChanged has booted it
         }
@@ -449,6 +451,35 @@ class NINView(context: Context) : EXSurfaceView(context) {
         fun wakeRenderer() {
             wakeRequested.set(true)
             if (::globalView.isInitialized) globalView.requestRender()  // ends the wait below
+        }
+
+        // A keyboard that no longer takes touches (main thread). The engine's thread
+        // takes them all within a frame, so one that is still the oldest in the
+        // queue seconds later means that it hangs. Looked at only after a touch.
+        private const val STUCK_AFTER_MS = 5000L
+        private const val STUCK_WHEN_HIDDEN_MS = 2500L
+        private var watchedTouch: RelayTouchInfo? = null
+        private var watchedSinceMs = 0L
+        private var stuckNoted = false
+        private val touchCheck = Runnable { checkTouches(hiding = false) }
+
+        private fun watchTouches() {
+            if (watchedTouch != null) return
+            watchedTouch = movementEventsQueue.peek() ?: return
+            watchedSinceMs = SystemClock.uptimeMillis()
+            main.postDelayed(touchCheck, STUCK_AFTER_MS)
+        }
+
+        fun checkTouches(hiding: Boolean) {
+            main.removeCallbacks(touchCheck)
+            val touch = watchedTouch ?: return
+            watchedTouch = null
+            val waited = SystemClock.uptimeMillis() - watchedSinceMs
+            if (movementEventsQueue.peek() !== touch) stuckNoted = false
+            else if (waited >= (if (hiding) STUCK_WHEN_HIDDEN_MS else STUCK_AFTER_MS) && !stuckNoted) {
+                stuckNoted = true  // once per hang
+                CrashReport.stuck(waited / 1000)
+            }
         }
 
         private fun restWhileFrozen() {

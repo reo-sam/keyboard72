@@ -84,7 +84,7 @@ import kotlinx.coroutines.runBlocking
  * The launch page in a technical-drawing style: a fixed drafting grid, hairline
  * frames, monospace labels and numbered sheets. Nothing animates.
  */
-private object Draft {
+internal object Draft {
     val paper = Color(0xFF0C0F13)
     val gridMinor = Color(0xFF131920)
     val gridMajor = Color(0xFF1A222B)
@@ -98,7 +98,7 @@ private object Draft {
 }
 
 @Composable
-private fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
+internal fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
                  weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, align: TextAlign? = null) =
     Text(text, color = color, fontSize = size, fontFamily = Draft.mono, letterSpacing = spacing, fontWeight = weight,
         lineHeight = size * 1.4f, modifier = modifier, textAlign = align)
@@ -136,7 +136,7 @@ private fun DrawScope.cornerTicks(color: Color) {
 
 /** A numbered sheet: hairline frame, corner ticks and a header rule. */
 @Composable
-private fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .padding(top = 22.dp)
@@ -159,7 +159,7 @@ private fun Sheet(number: String, title: String, content: @Composable ColumnScop
 
 /** A rectangular outlined button with a monospace label. */
 @Composable
-private fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -196,6 +196,13 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
             }
         }
     }
+}
+
+/** The way back from a page of its own. */
+@Composable
+internal fun BackLabel(back: () -> Unit) {
+    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
+        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
 }
 
 /** Title. */
@@ -247,8 +254,7 @@ private fun FieldsPage(number: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rules by remember { FieldRules.flow(context) }.collectAsState(initial = FieldRules.defaults())
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
-        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
+    BackLabel(back)
     Sheet(number, "Input fields") {
         for (group in FieldRules.Group.values()) {
             val rule = rules[group] ?: group.default
@@ -408,6 +414,8 @@ private fun ThanksSheet(number: String) {
 
 class NINActivity : ComponentActivity() {
 
+    private enum class Page { MAIN, FIELDS, CRASHES }
+
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
 
@@ -417,6 +425,7 @@ class NINActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)  // keyboard controller, text field colors
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReport.install(this)
         window.statusBarColor = 0xFF0C0F13.toInt()
         window.navigationBarColor = 0xFF0C0F13.toInt()
 
@@ -441,12 +450,12 @@ class NINActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The input field settings are a page of their own; Back returns.
-                var fieldsPage by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = fieldsPage) { fieldsPage = false }
+                // The input fields and the crash report are pages of their own; Back returns.
+                var page by rememberSaveable { mutableStateOf(Page.MAIN) }
+                BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
                 val mainScroll = rememberScrollState()
                 Box(modifier = Modifier.fillMaxSize().background(Draft.paper)) {
-                    if (fieldsPage) {
+                    if (page != Page.MAIN) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -454,7 +463,8 @@ class NINActivity : ComponentActivity() {
                                 .draftingGrid()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
                         ) {
-                            FieldsPage("05") { fieldsPage = false }
+                            if (page == Page.FIELDS) FieldsPage("05") { page = Page.MAIN }
+                            else CrashPage("06") { page = Page.MAIN }
                         }
                     } else Column(
                         modifier = Modifier
@@ -504,9 +514,11 @@ class NINActivity : ComponentActivity() {
 
                         ExtrasSheet("04", openKeyboard)
 
-                        FieldSheet("05") { fieldsPage = true }
+                        FieldSheet("05") { page = Page.FIELDS }
 
-                        ThanksSheet("06")
+                        CrashSheet("06") { page = Page.CRASHES }
+
+                        ThanksSheet("07")
                     }
                 }
             }

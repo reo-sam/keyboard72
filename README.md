@@ -55,6 +55,12 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The engine starts in the background when the keyboard service does, with the code it needed last time
 - Less work per frame and touch in the emulator, and next to none while the keyboard is open but not used
 
+### 72.0.3
+
+- Crash report on the launch page: why the keyboard last closed or stopped taking touches, with the version and
+  the app it was up in, to save or share. It has no typed text, learned words or field contents, and stays on the
+  phone unless you send it
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
@@ -67,6 +73,9 @@ NDK 27.2.12479018 and CMake 3.22.1.
 The APK ends up in `app/build/outputs/apk/`. `build-apk.sh` keeps the SDK and
 Gradle's cache inside the project folder (`.android-sdk`, `.gradle-home`)
 unless `ANDROID_HOME` or `GRADLE_USER_HOME` is set. Only arm64 is built.
+
+An APK updates an installed one, and keeps its words and settings, only if both have the same application id and
+signing key and the new one a higher `versionCode` (`app/build.gradle`).
 
 dynarmic is included in `third_party/dynarmic`; `VENDORED.md` there says which
 version it is and what was changed.

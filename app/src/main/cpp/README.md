@@ -17,6 +17,7 @@ The keyboard's engine (`src/main/jniLibs/armeabi/libgl2jni.so`) is a 32-bit ARM 
 | `ninlib_exports.cpp` | The `Java_com_jormy_nin_NINLib_*` natives, lazy boot, one lock around the engine, restart. |
 | `emoji.{h,cpp}` | Emoji drawn by Android in color, and kept whole in the engine's lists. |
 | `startup_profile.{h,cpp}` | The list of engine code to compile ahead at the next start. |
+| `crash_note.{h,cpp}` | Leaves the reason, the engine's failed check and its function names in a file when the shim stops the app (`CrashReport.kt`). |
 | `backup.{h,cpp}` | Export and import through the engine's own backup code (launch page). |
 | `engine_patch.{h,cpp}`, `diag_bypass.cpp`, `jni_sync_bypass.cpp`, `hot_dispatch.cpp`, `*_sites.inc` | Hash-checked instruction patches to the loaded engine (see Switches). |
 | `fastlibc_blob.h` | Guest-native (ARM32) code built by `native/build_native.py`: `memcpy`/`strcmp`/`malloc`… from `native/fastlibc.c`, and the VFP floating point routines from `native/vfpfloat.c`. These run inside the emulator instead of crossing into the host. Other clang versions produce different (equivalent) code; the checked-in blob is the tested one. |
@@ -45,6 +46,10 @@ A normal Gradle build (see the top-level README) needs the SDK, NDK r27 (overrid
 ### dynarmic changes
 
 dynarmic is vendored in `third_party/dynarmic`; its `VENDORED.md` lists the source commits and the local changes. The largest cuts the arm64 backend's per-block bookkeeping (`backend/arm64/address_space.{h,cpp}`): on a test phone after typing, the keyboard's native heap fell from 289 to 103 MB (total PSS 517 to 330 MB) with unchanged typing times.
+
+### Crash notes
+
+Android's record of a crash (`ApplicationExitInfo`) can't see into the emulator, so `Guest::fatal` writes its own note first. The engine's own assertions end in `Shing::reportAssert` and then `raise`; that function is redirected like the emoji ones to keep the check and its source line, and only if they are constants of the engine. Its message is left out, since it can hold anything. `NINLib.engineBusy` says from another thread which engine call is running and what it last called; `NINView.checkTouches` asks when the oldest touch has waited for seconds.
 
 ### Backups
 

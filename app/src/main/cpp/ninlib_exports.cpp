@@ -23,6 +23,7 @@
 #include "android_java.h"
 #include "backup.h"
 #include "boot_log.h"
+#include "crash_note.h"
 #include "engine.h"
 #include "log.h"
 #include "startup_profile.h"
@@ -56,6 +57,7 @@ std::vector<uint8_t> readEngineImage(JNIEnv* env) {
   AAsset* asset = mgr ? AAssetManager_open(mgr, kEngineAsset, AASSET_MODE_BUFFER) : nullptr;
   if (!asset) {
     NIN_LOGE("engine asset %s missing from the APK", kEngineAsset);
+    nin::writeCrashNote("the engine is missing from the app\n");
     std::abort();
   }
   auto* data = static_cast<const uint8_t*>(AAsset_getBuffer(asset));
@@ -118,6 +120,10 @@ void boot(JNIEnv* env) {  // with g_bootLock
   NIN_LOGI("engine booted in %lld ms", (long long)(nowMillis() - t0));
 }
 
+// The engine call that is running, for a keyboard that stops responding (NINLib.engineBusy).
+std::atomic<double> g_busySince{0};  // 0 when none is
+std::atomic<const char*> g_busyIn{""};
+
 // Holds the engine lock for one JNI entry and releases local handles after.
 class Entry {
  public:
@@ -133,16 +139,20 @@ class Entry {
       }
     }
     lock_ = std::unique_lock<std::recursive_mutex>(g_engine->lock());
-    ++nesting();
+    if (++nesting() == 1) g_busySince = monotonicMs();
     g_java->setEnv(env);
     cls_ = g_java->wrapLocal(cls);
   }
   ~Entry() {
-    if (--nesting() == 0) g_java->endCall();
+    if (--nesting() > 0) return;
+    g_java->endCall();
+    g_busySince = 0;
+    g_busyIn = "";
   }
   uint32_t cls() const { return cls_; }
   uint32_t str(jstring s) { return g_java->wrapLocal(s); }
   uint64_t call(const char* name, std::vector<uint32_t> words) {
+    g_busyIn = name;
     words.insert(words.begin(), {g_engine->guestEnv(), cls_});
     return g_engine->callExport(std::string("Java_com_jormy_nin_NINLib_") + name, words);
   }
@@ -332,6 +342,25 @@ JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_bootLog(JNIEnv* env, jcla
   jbyteArray out = env->NewByteArray(jsize(text.size()));
   env->SetByteArrayRegion(out, 0, jsize(text.size()), reinterpret_cast<const jbyte*>(text.data()));
   return out;
+}
+
+// The file for the shim's own crash note (crash_note.h). No engine needed.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setCrashNoteFile(JNIEnv* env, jclass, jstring path) {
+  const char* chars = env->GetStringUTFChars(path, nullptr);
+  if (chars) nin::setCrashNoteFile(chars);
+  if (chars) env->ReleaseStringUTFChars(path, chars);
+}
+
+// What the engine is at, from any thread and without waiting for it; null if
+// nothing or if it is starting. Names of functions only.
+JNIEXPORT jstring JNICALL Java_com_jormy_nin_NINLib_engineBusy(JNIEnv* env, jclass) {
+  std::unique_lock<std::mutex> loaded(g_bootLock, std::try_to_lock);  // can't be unloaded meanwhile
+  if (!loaded) return env->NewStringUTF("the engine is being started or stopped");
+  const double since = g_busySince;
+  if (!g_engine || since == 0) return nullptr;
+  char head[96];
+  std::snprintf(head, sizeof head, "the engine is %.1f s into \"%s\"", (monotonicMs() - since) / 1000, g_busyIn.load());
+  return env->NewStringUTF((std::string(head) + "; last call out of it: " + g_engine->guest().lastImport()).c_str());
 }
 
 // Start-up progress (Stage above). No locks: polled from the UI thread.

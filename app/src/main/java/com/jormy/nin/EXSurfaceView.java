@@ -735,6 +735,7 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                     // failed. Start over with a new context; the renderer hears of it
                     // in onSurfaceCreated and onSurfaceChanged.
                     Log.e(TAG, "render loop failed", e);
+                    com.lurebat.keyboard71.CrashReport.drawingFailed(e);
                     synchronized (EXSurfaceView.sGLThreadManager) {
                         stopEglSurfaceLocked();
                         stopEglContextLocked();
