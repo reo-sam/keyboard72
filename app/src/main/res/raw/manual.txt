@@ -177,6 +177,9 @@ Open its box again the same way and tap the red cross marked "delete".
 ## Swap a short word for a long text
 Type the short word and slide down from X. Tap "Custom..", then "TEXT..", and enter the long text. From then on, sliding down from X after that word swaps it. One line only.
 
+## Shortcuts on the empty top bar
+In the option search, look for "pin" and turn on "topbar pin shortcuts". While the text field is empty, the top bar shows three pins. Hold one, tap "main shortcut" and set it in the shortcut box. After that a tap on the pin types it.
+
 ## Another job for the top left button
 Gear, MORE, Topleft. It can open the emoji, or put a row of numbers in the top bar.
 
