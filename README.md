@@ -45,6 +45,17 @@ Thanks for a great keyboard jormy!
 - When Android takes the keyboard's OpenGL context away, the engine restarts in place (about as long as a first
   start) instead of the app closing
 
+### Word list
+
+- Better guesses before the keyboard has learned anything: every English word is rated by how often people use it
+  (most of the 77,000 had the same rating), 3,400 newer words and 190,000 word pairs are in. On simulated swipes over
+  text that was not used for tuning, about a quarter fewer words of everyday text came out wrong, at the same speed.
+  Learned words and ratings stay as they are
+- The first start with a new list takes a few seconds longer, because the engine builds its dictionary again
+- The ratings, new words and pairs come from wordfreq by Robyn Speer, Tatoeba, the Google Books Ngram Viewer and others,
+  under CC BY-SA 4.0. [research/wordlist](research/wordlist/README.md) names all sources and their terms. Keep that file
+  with the list, and name the sources if you pass on an app that has it
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

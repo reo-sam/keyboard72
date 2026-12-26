@@ -56,6 +56,7 @@ class SoftKeyboard : InputMethodService() {
     }
 
     override fun onCreate() {
+        WordList.refresh(this)  // before anything can start the engine
         super.onCreate()
         keyboard = this
         window.window?.addFlags(
