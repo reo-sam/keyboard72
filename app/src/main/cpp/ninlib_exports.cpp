@@ -27,6 +27,7 @@
 #include "engine.h"
 #include "log.h"
 #include "startup_profile.h"
+#include "word_use.h"
 
 namespace {
 
@@ -259,6 +260,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   Entry e(env, cls);
   maybeSync(e);
   nin::finishImport(*g_engine);
+  nin::countUsedWords(*g_engine);
   double t0 = monotonicMs();
   e.call("step", {});
   double t1 = monotonicMs();

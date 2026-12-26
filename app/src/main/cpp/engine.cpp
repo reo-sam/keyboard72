@@ -7,6 +7,7 @@
 #include "diag_bypass.h"
 #include "jni_sync_bypass.h"
 #include "memory_query.h"
+#include "word_use.h"
 #include "backup.h"
 #include "emoji.h"
 #include "field_types.h"
@@ -55,6 +56,7 @@ void Engine::boot(const std::vector<uint8_t>& image) {
   std::vector<std::string> hooked{"_ZN5Shing12reportAssertEPKciS1_S1_S1_RKSs"};
   if (emoji)
     for (std::string& name : emojiHookSymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : wordUseSymbols()) hooked.push_back(std::move(name));
   guest_.loadElf(image, hooked);
   guest_.watchAssertions();
   if (diagnosticBypassRequested()) installDiagnosticBypass(guest_, image);
@@ -73,6 +75,7 @@ void Engine::boot(const std::vector<uint8_t>& image) {
   installGles(*this);
   installJni(*this);
   if (emoji) installEmoji(*this);
+  installWordUse(*this);
   if (platform_.before_constructors) platform_.before_constructors();
   guest_.runConstructors();
   NIN_LOGI("engine constructors done");
