@@ -75,6 +75,26 @@ public class NINLib {
 
     public static native int backupImport(byte[] text);
 
+    // Keyboard 72 themes (launch page, see Themes): the engine's dark (0) and light (1)
+    // theme as text, and which of the two to show.
+    public static native boolean writeTheme(int slot, byte[] text);
+
+    public static native byte[] readTheme(int slot);
+
+    public static native void setAppearance(int slot);
+
+    // The one it shows; -1 if neither (an app can have a theme of its own).
+    public static native int shownTheme();
+
+    // A theme's text with some properties changed ("back : #554e4aff" a line), null if
+    // the engine doesn't take them, and the properties it has.
+    public static native byte[] editTheme(byte[] text, byte[] spec);
+
+    public static native byte[] themeSpec(byte[] text);
+
+    // How solid the background is, 1 to 0 (see_through.h).
+    public static native void setBackgroundOpacity(float opacity);
+
     // Keyboard 72: where to write down why the engine stopped the app, and what
     // it is running now, null if nothing (see CrashReport).
     public static native void setCrashNoteFile(String path);

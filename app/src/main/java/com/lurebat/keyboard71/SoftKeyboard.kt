@@ -84,6 +84,7 @@ class SoftKeyboard : InputMethodService() {
         FieldRules.current = runBlocking { FieldRules.flow(this@SoftKeyboard).first() }
         rulesScope.launch { FieldRules.flow(this@SoftKeyboard).collect { FieldRules.current = it } }
         WeeklyCopy.load(this)
+        runBlocking { Themes.load(this@SoftKeyboard) }
     }
 
     private val weeklyCopy by lazy { WeeklyCopy.Watch(this) }
@@ -171,6 +172,8 @@ class SoftKeyboard : InputMethodService() {
             attribute.packageName, attribute.fieldName, field.mode, field.keyboardType, field.returnKeyType,
         )
         lastFieldChange = fieldChange
+        // Android restarts the input view when dark mode changes, so this keeps up with it.
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
         doTextEvent(fieldChange)
 
         val initialBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextBeforeCursor(1000, 0) else currentInputConnection?.getTextBeforeCursor(1000, 0)
@@ -200,6 +203,13 @@ class SoftKeyboard : InputMethodService() {
         lastFieldChange?.let { doTextEvent(it) }
         textSyncController.onEngineRestart(currentInputConnection, ::doTextEvent)
     }
+
+    /** Shows the theme for now. An idle engine redraws only when it is told of the field again. */
+    fun showTheme() {
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
+        if (isInputViewShown) resendField()
+    }
+
     private var surfaceRecoveries = 0
     private val surfaceCheck = Runnable { restoreLostSurface() }
 
@@ -244,6 +254,8 @@ class SoftKeyboard : InputMethodService() {
             }
             try {
                 when (event) {
+                    is TextBoxEvent.Appearance -> Themes.show(event.slot)
+
                     is TextBoxEvent.AppFieldChange -> {
                         NINLib.setFieldTypes(event.keyboardType, event.returnKeyType)
                         onChangeAppOrTextbox(event.packageName, event.field, event.mode)

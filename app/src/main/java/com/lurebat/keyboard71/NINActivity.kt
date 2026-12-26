@@ -176,7 +176,7 @@ internal fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean
 
 /** One choice among several, as a row of boxes; the chosen one is inked in. */
 @Composable
-private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         for (option in options) {
             val on = option == selected
@@ -197,6 +197,35 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DraftField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = { Mono(hint, Draft.dim, 14.sp) },
+        textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
+        shape = RoundedCornerShape(0.dp),
+        colors = TextFieldDefaults.outlinedTextFieldColors(
+            cursorColor = Draft.accent,
+            focusedBorderColor = Draft.accent,
+            unfocusedBorderColor = Draft.line,
+            containerColor = Draft.paper,
+        ),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Somewhere to try the keyboard. */
+@Composable
+internal fun TestField(focus: FocusRequester) {
+    var text by rememberSaveable { mutableStateOf("") }
+    DraftField(text, { text = it }, "> type here_", Modifier.focusRequester(focus))
+}
+
+@Composable
+internal fun NameField(name: String, onChange: (String) -> Unit) = DraftField(name, onChange, "> a name for it_")
 
 /** The way back from a page of its own. */
 @Composable
@@ -420,7 +449,7 @@ private fun ThanksSheet(number: String) {
 
 class NINActivity : ComponentActivity() {
 
-    private enum class Page { MAIN, MANUAL, FIELDS, CRASHES }
+    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, CRASHES }
 
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
@@ -433,6 +462,7 @@ class NINActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashReport.install(this)
         WeeklyCopy.load(this)
+        runBlocking { Themes.load(this@NINActivity) }
         window.statusBarColor = 0xFF0C0F13.toInt()
         window.navigationBarColor = 0xFF0C0F13.toInt()
 
@@ -457,10 +487,18 @@ class NINActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The manual, the input fields and the crash report are pages of their own; Back returns.
+                // The manual, the input fields, the themes and the crash report are pages of their own; Back returns.
                 var page by rememberSaveable { mutableStateOf(Page.MAIN) }
                 BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
                 val mainScroll = rememberScrollState()
+                val openKeyboard = {
+                    // After a file picker closes, this window regains focus a
+                    // moment later, and a keyboard request before that is dropped.
+                    whenWindowFocused(view) {
+                        tryFocus.requestFocus()
+                        keyboardController?.show()
+                    }
+                }
                 Box(modifier = Modifier.fillMaxSize().background(Draft.paper)) {
                     if (page != Page.MAIN) {
                         Column(
@@ -473,8 +511,9 @@ class NINActivity : ComponentActivity() {
                             val back = { page = Page.MAIN }
                             when (page) {
                                 Page.MANUAL -> ManualPage("03", back)
-                                Page.FIELDS -> FieldsPage("06", back)
-                                else -> CrashPage("07", back)
+                                Page.THEMES -> ThemesPage("05", tryFocus, openKeyboard, back)
+                                Page.FIELDS -> FieldsPage("07", back)
+                                else -> CrashPage("08", back)
                             }
                         }
                     } else Column(
@@ -496,42 +535,22 @@ class NINActivity : ComponentActivity() {
                         }
 
                         Sheet("02", "Test") {
-                            var tryText by rememberSaveable { mutableStateOf("") }
-                            OutlinedTextField(
-                                value = tryText,
-                                onValueChange = { tryText = it },
-                                placeholder = { Mono("> type here_", Draft.dim, 14.sp) },
-                                textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
-                                shape = RoundedCornerShape(0.dp),
-                                colors = TextFieldDefaults.outlinedTextFieldColors(
-                                    cursorColor = Draft.accent,
-                                    focusedBorderColor = Draft.accent,
-                                    unfocusedBorderColor = Draft.line,
-                                    containerColor = Draft.paper,
-                                ),
-                                modifier = Modifier.fillMaxWidth().focusRequester(tryFocus),
-                            )
+                            TestField(tryFocus)
                         }
 
                         ManualSheet("03") { page = Page.MANUAL }
 
-                        val openKeyboard = {
-                            // After a file picker closes, this window regains focus a
-                            // moment later, and a keyboard request before that is dropped.
-                            whenWindowFocused(view) {
-                                tryFocus.requestFocus()
-                                keyboardController?.show()
-                            }
-                        }
                         BackupSheet("04", openKeyboard, closeKeyboard = { keyboardController?.hide() })
 
-                        ExtrasSheet("05", openKeyboard)
+                        ThemesSheet("05") { page = Page.THEMES }
 
-                        FieldSheet("06") { page = Page.FIELDS }
+                        ExtrasSheet("06", openKeyboard)
 
-                        CrashSheet("07") { page = Page.CRASHES }
+                        FieldSheet("07") { page = Page.FIELDS }
 
-                        ThanksSheet("08")
+                        CrashSheet("08") { page = Page.CRASHES }
+
+                        ThanksSheet("09")
                     }
                 }
             }
