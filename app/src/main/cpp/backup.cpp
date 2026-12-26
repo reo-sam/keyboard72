@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -56,7 +57,8 @@ struct Pair {
   int right = 0, wrong = 0;
 };
 
-std::vector<Pair> g_pendingPairs;  // of an import that waits for its USE DATA in the keyboard
+std::vector<Pair> g_pendingPairs;  // of an import that waits for its USE DATA in the keyboard, last ones first
+bool g_pairsAccepted = false;
 
 // Morestring::mexify, backwards: "m" and the word if it is all letters and digits, else "h" and its bytes in hex.
 std::string wordOfFile(const std::string& name) {
@@ -127,12 +129,16 @@ std::vector<Pair> splitPairs(std::string& text) {
   return pairs;
 }
 
-// Raises the counts to the import's where they are lower, so that taking in the same copy twice changes nothing.
-void mergePairs(Engine& e, uint32_t m, const std::vector<Pair>& pairs) {
+// Raises the counts to the import's where they are lower, so that taking in the same copy twice changes nothing. Does the
+// pairs of a few first words, and stops at one's last pair once it has taken long enough for one frame.
+void mergePairs(Engine& e, uint32_t m, std::vector<Pair>& pairs) {
   Guest& g = e.guest();
   const uint32_t lang = m + kLangEnv;
   const uint32_t box = g.malloc(24);  // two strings, a vector of them, two counts
-  for (const Pair& p : pairs) {
+  const auto start = std::chrono::steady_clock::now();
+  for (bool more = !pairs.empty(); more;) {
+    const Pair p = std::move(pairs.back());
+    pairs.pop_back();
     const uint32_t first = makeString(g, p.first), second = makeString(g, p.second);
     g.w32(box, first);
     g.w32(box + 4, second);
@@ -149,11 +155,18 @@ void mergePairs(Engine& e, uint32_t m, const std::vector<Pair>& pairs) {
     constexpr char add[] = "_ZN5Emkey7LangEnv26registerChainReinforcementERKSt6vectorISsSaISsEEi";
     if (right > 0) e.callExport(add, {lang, box + 8, uint32_t(right)});
     if (wrong > 0) e.callExport(add, {lang, box + 8, uint32_t(-wrong)});
+    if (pairs.empty() || pairs.back().first != p.first) {
+      // The engine writes a first word's file some frames later, but keeps only about ten of them and drops the rest
+      // unwritten. So write it now; its path is the string at 8.
+      if (const uint32_t root = uint32_t(e.callExport("_ZN5Emkey7LangEnv26getCoreccionRootIfExistentERKSs", {lang, box})))
+        e.callExport("_ZN5Emkey15CoreccionMarkov4saveERKSs", {root, root + 8});
+      more = !pairs.empty() && std::chrono::steady_clock::now() - start < std::chrono::milliseconds(4);
+    }
     releaseString(g, g.r32(box));
     releaseString(g, g.r32(box + 4));
   }
   g.free(box);
-  NIN_LOGI("backup import: %zu learned word pairs", pairs.size());
+  if (pairs.empty()) NIN_LOGI("backup import: learned word pairs are in");
 }
 
 }  // namespace
@@ -193,6 +206,9 @@ bool exportBackup(Engine& e, int kind, std::string& out) {
 int importBackup(Engine& e, const std::string& file) {
   std::string text = file;
   g_pendingPairs = splitPairs(text);
+  // An export has each first word's pairs together; keep it so whatever the file's order.
+  std::stable_sort(g_pendingPairs.begin(), g_pendingPairs.end(), [](const Pair& a, const Pair& b) { return a.first > b.first; });
+  g_pairsAccepted = false;
   Guest& g = e.guest();
   const uint32_t m = moopad(g);
   if (!m) return -1;
@@ -216,8 +232,10 @@ void finishImport(Engine& e) {
   if (g_pendingPairs.empty()) return;
   Guest& g = e.guest();
   const uint32_t m = moopad(g);
-  if (!m || g.r32(m + kLangEnv + kImportQueue) == g.r32(m + kLangEnv + kImportQueueEnd)) return;  // not accepted yet
-  mergePairs(e, m, std::exchange(g_pendingPairs, {}));
+  if (!m) return;
+  // An accepted import has words waiting to be done.
+  g_pairsAccepted |= g.r32(m + kLangEnv + kImportQueue) != g.r32(m + kLangEnv + kImportQueueEnd);
+  if (g_pairsAccepted) mergePairs(e, m, g_pendingPairs);
 }
 
 }  // namespace nin
