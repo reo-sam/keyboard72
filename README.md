@@ -117,6 +117,8 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   addresses of closed files again
 - A word that is deleted and typed again within about a second may come out as another one: the engine's own rule,
   back together with learning from deletions
+- Fixed: a word the list writes with a capital, such as a name or a day, lost it once its rating changed, by a
+  correction or a thumb. An old fault of the engine that learning from use would have made common
 - Less memory: the engine is packed in the APK and only the parts that run are unpacked, freed memory goes back to
   Android when the keyboard rests or is hidden, and the emulator keeps less about the code it translated
 
