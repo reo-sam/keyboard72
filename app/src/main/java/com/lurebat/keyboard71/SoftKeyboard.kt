@@ -60,6 +60,7 @@ class SoftKeyboard : InputMethodService() {
         super.onCreate()
         keyboard = this
         CrashReport.install(this)
+        WordList.refresh(this)
         // The engine takes a second or more to start. Android usually creates the
         // service well before the keyboard is first shown, so start it now, in the
         // background. The list of code to prepare goes with the app's version.

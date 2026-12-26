@@ -84,6 +84,15 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   open and nobody types, the words export is written there. A new copy is read back before the oldest beyond the
   newest four is removed. Import takes the files like any words export
 
+### 72.0.7
+
+- Better guesses before the keyboard has learned anything: every English word is rated by how often people use it
+  (most of the 77,000 had the same rating), 3,400 newer words and 190,000 word pairs are in. On simulated swipes over
+  text that was not used for tuning, about a quarter fewer words of everyday text came out wrong, at the same speed.
+  Learned words and ratings stay as they are. How it was made, its sources and their terms:
+  [research/wordlist](research/wordlist/README.md)
+- The first start after this update takes a few seconds longer, because the engine builds its dictionary again
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

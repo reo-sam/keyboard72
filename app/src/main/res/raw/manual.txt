@@ -108,6 +108,9 @@ Tap the word in the top bar, then slide left on the list. Each word there gets i
 ## Look through your words
 Hold the space bar, tap the gear, scroll to WORDS. There you can fix a word, browse all of them, or turn learning off. In a list of words, slide a word left to stop it being suggested or right to favor it. "Reset Dictionary" is there too, so export your words first.
 
+## The words it starts with
+About 80,000 English words, ranked by how often people use them, and 190,000 pairs of words that often or seldom stand together. Your own words come on top of these and keep their ratings.
+
 ## The dots beside a word
 They show how much the keyboard favors the word: more dots, more likely.
 
@@ -271,3 +274,6 @@ In this app, under Extras, tap "Restart engine".
 
 ## Credits
 Nintype and its engine are by Jormy. Much of this manual was checked against the Nintype Manual that Secretss and others wrote on Reddit, in r/nintype. Secretss also wrote many of the option explanations in the keyboard. lurebat kept it alive on newer Android as Keyboard 71. squarewell made it run on today's phones as Keyboard 72. srwi rewrote how it follows your text. Noorquacker's Keyboard 67 gave the color emoji and the faster start.
+
+## Word list
+Word frequencies: wordfreq by Robyn Speer, with data from many open sources, CC BY-SA 4.0. Word pairs: Tatoeba's sentences (tatoeba.org), CC BY 2.0 FR, counted by the Kinetica keyboard, and the Google Books Ngram Viewer data, CC BY 3.0, through SymSpell. Spellings: SCOWL by Kevin Atkinson. Place names: GeoNames, CC BY 4.0. All were changed to fit this keyboard.
