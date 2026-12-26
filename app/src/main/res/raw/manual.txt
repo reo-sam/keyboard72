@@ -1,0 +1,191 @@
+# Start here
+
+## The idea
+Use both thumbs. A word is built from several short slides and taps, in the order its letters come, and the space bar ends it. You do not have to draw the whole word in one line.
+
+## Try "capital"
+Left thumb slides C to A. Right thumb slides P to I. Left thumb slides T to A. Right thumb taps L. Then tap space.
+
+## Try "people"
+Right thumb taps P. Left thumb taps E. Right thumb slides O, P, L. Left thumb taps E. Then tap space. Order matters: without the first E the keyboard reads it as "prop".
+
+## Double letters
+Tap a letter twice when the word has it twice, as the two Os in "soon". A slide that passes a letter once counts it once, so S, O, N gives "son".
+
+## How to get fast
+Give each thumb its own half of the board, keep the slides short, and let the keyboard correct small misses. When that is easy, try autospace.
+
+## Lessons inside the keyboard
+Hold the space bar, then tap ?. There is an introduction, an autospace lesson and a page of tricks. They are older than this app, so skip what they say about iPhones.
+
+# Everyday typing
+
+## Space
+Tap space after each word. Drag along the space bar to move the cursor through the text.
+
+## Comma
+Slide from V down to the space bar. No space is needed first, it joins the word.
+
+## Period
+Slide from M down to the space bar, or tap the period key.
+
+## Exclamation mark
+Slide down from backspace.
+
+## Question mark
+Slide up from the enter key.
+
+## Numbers
+Slide up from the top row: Q is 1, W is 2, and so on to P for 0. A space is put before the number for you.
+
+## Symbols
+Tap 123. On that page, #+= shows more symbols and abc goes back.
+
+## Number pad and sums
+Flick right from 123. Type a sum such as 1+2 and the answer shows in the top bar.
+
+## Capitals
+Tap shift once for one capital. Tap it twice for all capitals.
+
+## Accents
+Hold a letter for a moment, slide to the accent you want and let go.
+
+## Period by tapping space twice
+Search the options for "auto_spacebar_period" to turn this on or off.
+
+# Correcting
+
+## Backspace
+Right after a word, the first tap removes the space and the next one removes the word. Hold it to keep deleting.
+
+## Delete letter by letter
+Slide left from backspace. Slide back to the right before you let go and the letters return.
+
+## Change a word you typed
+Tap the word in the top bar. A list of other words opens, tap the one you want. The shift button beside the list switches its first letter between capital and small.
+
+## Type a word again in place
+Tap the word in the top bar, tap "retype" and type it again. The rest of the text stays.
+
+## The gray words
+The gray words above and below a word in the top bar are the next best guesses. Tap the word to choose one.
+
+## Undo correction of a tapped word
+If you tap out a word and it gets changed, look for the bird at the right end of the top bar. It puts back exactly what you tapped.
+
+## Find and replace
+Hold the space bar, then tap the magnifying glass.
+
+# Words it knows
+
+## Teach it a word
+Tap the word out letter by letter in slide mode, then tap space. From then on you can slide it too. A small clock beside a word means it is still being learned. Using it makes it permanent, deleting it again and again makes the keyboard forget it.
+
+## A word always gets the wrong capitals
+Type the word, then hold shift. Choose CAPS, First or lower.
+
+## A word comes up too often, or too rarely
+Type the word, then hold shift. Thumb down makes it less likely, thumb up more likely.
+
+## Rate the other guesses too
+Tap the word in the top bar, then slide left on the list. Each word there gets its own thumbs up and down.
+
+## Look through your words
+Hold the space bar, tap the gear, scroll to WORDS. There you can fix a word, browse all of them, or turn learning off. "Reset Dictionary" is there too, so export your words first.
+
+# Emoji and shortcuts
+
+## Emoji
+Hold the globe key, slide up to "emoji" and let go. The clock at the bottom shows the ones you used last. Hold an emoji for its skin tones.
+
+## Turn a word into an emoji
+Type a word such as "pizza" and slide down from X. Choose an emoji, or tap "Custom.." to set your own replacement.
+
+## Kaomoji
+Hold the globe key and slide to "kaomoji" for faces made of letters.
+
+## Save a text you type often
+Hold the space bar, tap C, then SAVED. Tap an empty line, tap "TEXT..", enter your text, then tap "set!" and YES. Next time, one tap on it types it.
+
+## Put your own text on a letter
+Hold a letter, slide to one of the signs that pop up and keep still until a pencil shows. Let go, tap "TEXT.." and enter what it should type. An email address on E is a good first one.
+
+## Clipboard history
+Hold the space bar, tap C, then CLIPS. It is off until you turn on "cliphoarder". Anything you copy then stays in that list, so think twice if you copy passwords.
+
+# Modes
+
+## Slide mode
+The usual one: slides, taps and corrections.
+
+## Peck mode
+Tap the icon at the right end of the top bar. Every tap types exactly that letter, nothing is corrected and nothing is learned. Good for web addresses and codes. Tap it again to go back.
+
+## Stock mode
+Tapping with corrections and no slides, like an ordinary keyboard. Hold the space bar, tap the gear, then STOCK.
+
+## Autospace
+Adds the space for you when you pause after a word. Hold the space bar, then tap auto>space. Learn normal typing first, then take the lesson under ?.
+
+## Power saver
+Turns off most animations. Hold the space bar, then tap POWER SAVER.
+
+## One hand
+Hold the space bar, then tap the picture of the hand. The keys curve to one side and the space bar goes away. To switch it off, tap the three lines, then the hand again.
+
+# Make it yours
+
+## Where the options are
+Hold the space bar, or tap the three lines at the top left, then tap the gear. The main ones are there. MORE opens all of them, with a search at the top right.
+
+## What an option does
+In the full list, slide left on an option to read its explanation.
+
+## Size and height
+Gear, then RESIZE. Drag the arrows, then tap "exit".
+
+## Themes
+Gear, then THEMES. Pick one, or tap the pencil to change it.
+
+## Move or change keys
+Gear, then KEYS. Tap a round button to change that key. The red cross closes it.
+
+## Languages and layouts
+Gear, then LANGUAGE or LAYOUTS.
+
+## What backspace does
+Search the options for "backspace" to choose whether a tap removes a word or a letter.
+
+## Touch feedback
+In this app, under Extras: off, light or strong.
+
+## Passwords and other fields
+Password and PIN fields are private: nothing in them is learned or suggested. In this app, Input fields lets you choose this for each kind of field.
+
+# Looking after it
+
+## Back up
+In this app, Backup and restore. Export Settings, Shortcuts and Words, one file each. Do this now and then, and before every update.
+
+## Restore
+Choose the kind, tap Import and pick the file. The keyboard then asks: USE DATA brings it in, CANCEL changes nothing. Backups from the first Nintype and from Keyboard 71 work too.
+
+## Update
+Open the new APK and tap Update. Your words and settings stay. Never uninstall first, that erases them. If Android offers no Update, stop and keep the app you have.
+
+## It closed or froze
+In this app, Crash report says why and in which app it happened. It holds nothing you typed and leaves the phone only if you share it.
+
+## A limit to know
+About 28 slides in one word, with no space, stops the keyboard. It comes back by itself, but the word is lost.
+
+## It looks wrong or stuck
+In this app, under Extras, tap "Restart engine".
+
+## No internet
+{app} has no permission to use the internet, so nothing you type can be sent by it. The keyboard's old menus still show News and SERVER. They have nothing to connect to.
+
+# Who made it
+
+## Credits
+Nintype and its engine are by Jormy. lurebat kept it alive on newer Android as Keyboard 71. squarewell made it run on today's phones as Keyboard 72. srwi rewrote how it follows your text. Noorquacker's Keyboard 67 gave the color emoji and the faster start.

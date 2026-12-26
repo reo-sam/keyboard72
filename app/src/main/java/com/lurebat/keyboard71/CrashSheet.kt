@@ -17,9 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** The last crash in a line, on the launch page (see [CrashReport]). */
 @Composable
@@ -55,7 +52,7 @@ internal fun CrashPage(number: String, back: () -> Unit) {
     Sheet(number, "Crash report") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DraftButton("Save", filled = true, modifier = Modifier.weight(1f)) {
-                save.launch("keyboard72-crash-report-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.txt")
+                save.launch(exportName("crash-report"))
             }
             DraftButton("Share", modifier = Modifier.weight(1f)) {
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), null))

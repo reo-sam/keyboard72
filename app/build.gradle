@@ -33,12 +33,15 @@ android {
         // An app only updates over one signed with the same key. A build with another
         // key can be installed beside it instead, under its own id and name:
         // -Pnin.applicationId=local.keyboard72.fixed "-Pnin.appLabel=Keyboard 72 (fixed)"
+        // The name is set here alone; the id stays as it was, or updates would not install.
+        def appLabel = findProperty('nin.appLabel') ?: 'Nin4life'
         applicationId findProperty('nin.applicationId') ?: 'local.keyboard72'
-        manifestPlaceholders = [appLabel: findProperty('nin.appLabel') ?: 'Keyboard 72']
+        manifestPlaceholders = [appLabel: appLabel]
+        buildConfigField 'String', 'APP_NAME', "\"${appLabel}\""
         minSdkVersion 24
         targetSdkVersion 33
-        versionCode 703
-        versionName "72.0.3"
+        versionCode 704
+        versionName "72.0.4"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

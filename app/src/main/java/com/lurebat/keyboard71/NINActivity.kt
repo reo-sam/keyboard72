@@ -209,11 +209,15 @@ internal fun BackLabel(back: () -> Unit) {
 @Composable
 private fun Header() {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Mono("KEYBOARD 72", Draft.ink, 30.sp, 6.sp, FontWeight.Bold)
+        Mono(BuildConfig.APP_NAME.uppercase(), Draft.ink, 30.sp, 6.sp, FontWeight.Bold)
     }
 }
 
-private const val KEYBOARD_HINT = "The keyboard did not open. Make Keyboard 72 the current keyboard, then try again."
+/** The name of a file saved from the launch page: the app, what it holds and the day. */
+internal fun exportName(content: String) =
+    "${BuildConfig.APP_NAME.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$content-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.txt"
+
+private const val KEYBOARD_HINT = "The keyboard did not open. Make ${BuildConfig.APP_NAME} the current keyboard, then try again."
 
 private fun whenWindowFocused(view: View, action: () -> Unit) {
     if (view.hasWindowFocus()) return action()
@@ -349,8 +353,7 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             closeKeyboard()
             if (result is Backups.Result.Exported) {
                 pending = kind to result.text
-                val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                save.launch("keyboard72-${kind.fileName}-$date.txt")
+                save.launch(exportName(kind.fileName))
             } else {
                 status = KEYBOARD_HINT
             }
@@ -407,14 +410,15 @@ private fun ExtrasSheet(number: String, openKeyboard: () -> Unit) {
 @Composable
 private fun ThanksSheet(number: String) {
     Sheet(number, "Special thanks") {
-        Mono("lurebat/keyboard71", Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
-        Mono("jormy/nintype", Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
+        for (name in listOf("jormy/nintype", "lurebat/keyboard71", "squarewell/keyboard72", "srwi/keyboard72", "Noorquacker/keyboard67")) {
+            Mono(name, Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
+        }
     }
 }
 
 class NINActivity : ComponentActivity() {
 
-    private enum class Page { MAIN, FIELDS, CRASHES }
+    private enum class Page { MAIN, MANUAL, FIELDS, CRASHES }
 
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
@@ -450,7 +454,7 @@ class NINActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The input fields and the crash report are pages of their own; Back returns.
+                // The manual, the input fields and the crash report are pages of their own; Back returns.
                 var page by rememberSaveable { mutableStateOf(Page.MAIN) }
                 BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
                 val mainScroll = rememberScrollState()
@@ -463,8 +467,12 @@ class NINActivity : ComponentActivity() {
                                 .draftingGrid()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
                         ) {
-                            if (page == Page.FIELDS) FieldsPage("05") { page = Page.MAIN }
-                            else CrashPage("06") { page = Page.MAIN }
+                            val back = { page = Page.MAIN }
+                            when (page) {
+                                Page.MANUAL -> ManualPage("03", back)
+                                Page.FIELDS -> FieldsPage("06", back)
+                                else -> CrashPage("07", back)
+                            }
                         }
                     } else Column(
                         modifier = Modifier
@@ -502,6 +510,8 @@ class NINActivity : ComponentActivity() {
                             )
                         }
 
+                        ManualSheet("03") { page = Page.MANUAL }
+
                         val openKeyboard = {
                             // After a file picker closes, this window regains focus a
                             // moment later, and a keyboard request before that is dropped.
@@ -510,15 +520,15 @@ class NINActivity : ComponentActivity() {
                                 keyboardController?.show()
                             }
                         }
-                        BackupSheet("03", openKeyboard, closeKeyboard = { keyboardController?.hide() })
+                        BackupSheet("04", openKeyboard, closeKeyboard = { keyboardController?.hide() })
 
-                        ExtrasSheet("04", openKeyboard)
+                        ExtrasSheet("05", openKeyboard)
 
-                        FieldSheet("05") { page = Page.FIELDS }
+                        FieldSheet("06") { page = Page.FIELDS }
 
-                        CrashSheet("06") { page = Page.CRASHES }
+                        CrashSheet("07") { page = Page.CRASHES }
 
-                        ThanksSheet("07")
+                        ThanksSheet("08")
                     }
                 }
             }

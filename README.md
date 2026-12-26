@@ -1,4 +1,6 @@
-# Keyboard 72
+# Nin4life
+
+Keyboard 72 under a new name (from 72.0.4 on), with parts of Keyboard 67.
 
 Nintype (or keyboard 69 on android) ported to arm64. Tested on a pixel 10. Forked from lurebat's
 [Keyboard 71](https://github.com/lurebat/keyboard71), which is itself a (very good!) attempt at fixing up and modernizing nintype.
@@ -60,6 +62,14 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - Crash report on the launch page: why the keyboard last closed or stopped taking touches, with the version and
   the app it was up in, to save or share. It has no typed text, learned words or field contents, and stays on the
   phone unless you send it
+
+### 72.0.4
+
+- The app is called Nin4life. The name is set in `app/build.gradle` alone (`appLabel`); the application id and the
+  keyboard service keep theirs, so it installs as an update
+- A manual on the launch page, with a search: how to type, correct, teach words, use emoji and shortcuts, set
+  things up and look after the app. It is one text file, `app/src/main/res/raw/manual.txt`, written fresh from the
+  engine's own help pages and tried out against the engine
 
 ## Building
 

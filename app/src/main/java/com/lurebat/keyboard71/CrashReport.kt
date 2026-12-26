@@ -244,7 +244,7 @@ object CrashReport {
         val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         return format(
             listOfNotNull(
-                "Keyboard 72 crash report, ${date(System.currentTimeMillis())}",
+                "${BuildConfig.APP_NAME} crash report, ${date(System.currentTimeMillis())}",
                 "app now: ${BuildConfig.APPLICATION_ID} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 "phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${memory.totalMem / 1048576} MB memory",
                 "It names the app you were typing in, never what you typed.",
