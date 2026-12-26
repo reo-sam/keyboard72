@@ -98,7 +98,7 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The manual explains the launch page: every kind of input field, its three choices, Incognito, Reset defaults, Extras
   and the crash report
 
-### Next
+### 72.0.9
 
 - Themes on the launch page: pick one of the engine's 27, change its background color, letters and key shapes, save
   it under a name and pick it again later, or keep all of them in a file. The keyboard shows every choice at once. A
@@ -106,9 +106,6 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The background can be see-through, down to 30% solid, with the letters solid
 - One theme as before, or one for Android's light mode and one for dark mode
 - Nothing looks different until something is chosen
-
-### Next version
-
 - The keyboard learns from use. Until now only corrections changed how likely a word is; a word you simply use now
   climbs too, a rare one quickly, an everyday one hardly. In simulated typing, after about 10,000 words by one writer,
   about 30% fewer words of that writer's later text came out wrong, and other text was guessed as well as before.
@@ -118,6 +115,10 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The words export and the weekly copy hold the learned word pairs as well. Older files import as before
 - Fixed: the keyboard closed after about 950 swiped words without a restart, because the emulator never used the
   addresses of closed files again
+- A word that is deleted and typed again within about a second may come out as another one: the engine's own rule,
+  back together with learning from deletions
+- Less memory: the engine is packed in the APK and only the parts that run are unpacked, freed memory goes back to
+  Android when the keyboard rests or is hidden, and the emulator keeps less about the code it translated
 
 ## Building
 

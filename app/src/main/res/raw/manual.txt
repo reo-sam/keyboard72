@@ -100,7 +100,7 @@ Tap the word out letter by letter in slide mode, then tap space. From then on yo
 Type the word, then hold shift. Choose CAPS, First or lower.
 
 ## It learns from what you type
-Words you use climb by themselves, rare ones quickly, so your own words come out right more often after a few uses. A word you delete or correct soon after does not count. Deleting a wrong word and typing the right one also teaches the keyboard which you meant. Boxes set to Private teach it nothing, nor do letters tapped in Peckmode.
+Words you use climb by themselves, rare ones quickly, so your own words come out right more often after a few uses. A word you delete or correct soon after does not count. Deleting a wrong word and typing the right one also teaches the keyboard which you meant. If you delete a word and type the same one again within a second, it may come out as another word, because the keyboard takes the first as wrong. Pause for a moment before you type it, or pick it in the top bar. Boxes set to Private teach it nothing, nor do letters tapped in Peckmode.
 
 ## A word comes up too often, or too rarely
 Type the word, then hold shift. Thumb down makes it less likely, thumb up more likely.
