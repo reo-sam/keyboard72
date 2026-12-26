@@ -6,8 +6,10 @@
 #include <cxxabi.h>
 #include <elf.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "boot_log.h"
+#include "crash_note.h"
 #include "fastlibc_blob.h"
 #include "log.h"
 
@@ -56,7 +58,7 @@ uint64_t Args::u64() {
 }
 
 // ------------------------------------------------------------------ Guest
-Guest::Guest() {
+Guest::Guest() : hostPage_(uint32_t(sysconf(_SC_PAGESIZE))) {
   void* p = mmap(nullptr, 1ull << 32, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) fatal("cannot reserve 4 GiB of address space for the guest");
   base_ = static_cast<uint8_t*>(p);
@@ -79,7 +81,42 @@ Guest::~Guest() {
 void Guest::mapRegion(uint32_t g, uint32_t size) {
   if (g % kRegionAlign || size % kRegionAlign) fatal("unaligned guest region");
   if (mprotect(base_ + g, size, PROT_READ | PROT_WRITE) != 0) fatal("mprotect failed for guest region");
-  cpu_->mapRegion(g, size);
+  regions_.emplace_back(g, size);
+}
+
+bool Guest::provide(uint32_t address) {
+  if (address < kImageBase || address >= lazyEnd_) {
+    for (auto [begin, size] : regions_)
+      if (address - begin < size) return true;
+    return false;
+  }
+  if (!provided_[(address - kImageBase) / hostPage_]) provideRange(address, address + 1);
+  return true;
+}
+
+void Guest::provideCode(uint32_t address) {
+  if (address >= function_.first && address < function_.second) return;
+  if (address < text_.first || address >= text_.second || functions_.empty()) return;
+  auto next = std::upper_bound(functions_.begin(), functions_.end(), address);
+  function_ = {next != functions_.begin() ? std::max(text_.first, *(next - 1)) : text_.first,
+               next != functions_.end() ? std::min(text_.second, *next) : text_.second};
+  provideRange(function_.first, function_.second);
+}
+
+void Guest::provideRange(uint32_t begin, uint32_t end) {
+  const uint32_t last = (std::min(end, lazyEnd_) - 1 - kImageBase) / hostPage_;
+  for (uint32_t page = (begin - kImageBase) / hostPage_; page <= last; page++) {
+    if (provided_[page]) continue;
+    const uint32_t offset = page * hostPage_;  // the first segment starts the file
+    uint8_t* to = host(kImageBase + offset);
+    if (mprotect(to, hostPage_, PROT_READ | PROT_WRITE) != 0) fatal("mprotect failed for engine code");
+    if (!image_->read(offset, to, std::min(hostPage_, lazyEnd_ - kImageBase - offset))) fatal("the engine's file is damaged");
+    provided_[page] = true;
+  }
+}
+
+uint32_t Guest::code32(uint32_t address) {
+  return provide(address) && provide(address + 3) ? r32(address) : 0;
 }
 
 void Guest::writeTrap(uint32_t address, uint32_t number) {
@@ -89,17 +126,45 @@ void Guest::writeTrap(uint32_t address, uint32_t number) {
 
 void Guest::fatal(const std::string& what) {
   NIN_LOGE("FATAL: %s", what.c_str());
-  if (depth_ > 0) logGuestBacktrace();
+  const std::string reason = what + "\n" + (failedCheck_.empty() ? "" : "failed check: " + failedCheck_ + "\n");
+  // First without the backtrace, in case making that fails.
+  writeCrashNote(reason);
+  if (depth_ > 0) writeCrashNote(reason + logGuestBacktrace());
   std::abort();
+}
+
+void Guest::watchAssertions() {
+  // Shing::reportAssert(const char* file, int line, const char* date, const char* time, const char* check, const std::string& message)
+  constexpr const char* kReportAssert = "_ZN5Shing12reportAssertEPKciS1_S1_S1_RKSs";
+  const uint32_t original = symbol(kReportAssert), stub = kStubs + 0x9000;
+  if (!original) return;
+  addTrapTable(stub, 1, [this, original](Guest&, uint32_t) {
+    auto constant = [this](uint32_t p) {
+      return p >= kImageBase && p < imageEnd_ ? str(p).substr(0, 200) : std::string("?");
+    };
+    // The message is left out: it can hold anything.
+    failedCheck_ = constant(r32(reg(kSP))) + " at " + constant(reg(kR0)) + ":" + std::to_string(int32_t(reg(kR1)));
+    setReg(kR12, original);
+  });
+  w32(stub + 4, 0xe12fff1c);  // bx ip
+  redirect(kReportAssert, stub);
+}
+
+std::string Guest::lastImport() const {
+  const uint32_t index = lastImport_.load(std::memory_order_relaxed);
+  if (index >= stubNames_.size()) return {};
+  return stubNames_[index] + " from " + symbolize(lastCaller_.load(std::memory_order_relaxed));
 }
 
 // The engine is built without frame pointers, so this scans the guest stack
 // for words that look like return addresses: inside the engine's code and
 // right after a call instruction (ARM BL/BLX, Thumb BL/BLX). A heuristic (stale
 // frames can show up), but enough to place a crash in a device log.
-void Guest::logGuestBacktrace() {
+// Returns what it logged.
+std::string Guest::logGuestBacktrace() {
   uint32_t sp = reg(kSP);
   NIN_LOGE("  pc %s | lr %s | sp %#x", symbolize(reg(kPC)).c_str(), symbolize(reg(kLR)).c_str(), sp);
+  std::string lines = "pc " + symbolize(reg(kPC)) + "\nlr " + symbolize(reg(kLR)) + "\n";
   int shown = 0;
   for (uint32_t a = sp; a < sp + 4096 && a + 4 <= kStack + kStackSize && shown < 16; a += 4) {
     if (a < kStack) continue;
@@ -108,15 +173,20 @@ void Guest::logGuestBacktrace() {
     bool call = false;
     if (w & 1) {  // Thumb return address: 32-bit BL/BLX or 16-bit BLX Rm before it
       uint32_t t = w & ~1u;
-      uint16_t hw1 = uint16_t(r32(t - 4)), hw2 = uint16_t(r32(t - 4) >> 16), last = uint16_t(r32(t - 4) >> 16);
+      const uint32_t before = code32(t - 4);
+      uint16_t hw1 = uint16_t(before), hw2 = uint16_t(before >> 16), last = hw2;
       call = ((hw1 & 0xf800) == 0xf000 && (hw2 & 0xc000) == 0xc000) || (last & 0xff87) == 0x4780;
     } else if (!(w & 3)) {  // ARM: BL/BLX imm, or BLX Rm
-      uint32_t insn = r32(w - 4);
+      uint32_t insn = code32(w - 4);
       call = (insn & 0x0f000000) == 0x0b000000 || (insn & 0xfe000000) == 0xfa000000 ||
              (insn & 0x0ffffff0) == 0x012fff30;
     }
-    if (call) NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str()), shown++;
+    if (!call) continue;
+    NIN_LOGE("  stack %#x: %s", a, symbolize(w).c_str());
+    lines += "stack " + symbolize(w) + "\n";
+    shown++;
   }
+  return lines;
 }
 
 std::string Guest::stdstring(uint32_t obj) const {
@@ -142,119 +212,139 @@ uint32_t Guest::allocBytes(const void* data, uint32_t n) {
   return p;
 }
 
+size_t Guest::trimHeap() {
+  // Free blocks of more than 4 KB hang on one list: the word at a block is the next
+  // one, the word at -8 its size (native/fastlibc.c).
+  size_t bytes = 0;
+  for (uint32_t p = r32(kHeapState + 8); p; p = r32(p)) {
+    const uint32_t begin = alignUp(p + 4, hostPage_), end = (p + r32(p - 8)) & ~(hostPage_ - 1);
+    if (begin >= end) continue;
+    madvise(host(begin), end - begin, MADV_DONTNEED);
+    bytes += end - begin;
+  }
+  return bytes;
+}
+
 // --------------------------------------------------------------- loading
-void Guest::loadElf(const std::vector<uint8_t>& image) {
-  auto eh = reinterpret_cast<const Elf32_Ehdr*>(image.data());
-  if (image.size() < sizeof(Elf32_Ehdr) || std::memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 ||
+void Guest::loadElf(std::unique_ptr<EngineImage> image, const std::vector<std::string>& redirectable) {
+  image_ = std::move(image);
+  // A part of the file as a list.
+  auto table = [this](uint32_t offset, uint32_t bytes, auto item) {
+    std::vector<decltype(item)> items(bytes / sizeof item);
+    if (!image_->read(offset, items.data(), uint32_t(items.size() * sizeof item))) fatal("the engine's file is damaged");
+    return items;
+  };
+  Elf32_Ehdr header{};
+  const Elf32_Ehdr* eh = &header;
+  if (!image_ || !image_->read(0, &header, sizeof header) || std::memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 ||
       eh->e_ident[EI_CLASS] != ELFCLASS32 || eh->e_machine != EM_ARM)
     fatal("engine image is not a 32-bit ARM ELF");
-  auto ph = reinterpret_cast<const Elf32_Phdr*>(image.data() + eh->e_phoff);
-  uint32_t end = 0, dyn = 0;
-  for (int i = 0; i < eh->e_phnum; i++) {
-    if (ph[i].p_type == PT_LOAD) end = std::max(end, ph[i].p_vaddr + ph[i].p_memsz);
-    if (ph[i].p_type == PT_DYNAMIC) dyn = ph[i].p_vaddr;
-    if (ph[i].p_type == 0x70000001) {  // PT_ARM_EXIDX
-      exidx_start_ = kImageBase + ph[i].p_vaddr;
-      exidx_count_ = ph[i].p_memsz / 8;
+  const auto ph = table(eh->e_phoff, eh->e_phnum * uint32_t(sizeof(Elf32_Phdr)), Elf32_Phdr{});
+  uint32_t end = 0, dyn = 0, dynSize = 0, lazy = 0, data = ~0u;
+  for (const auto& p : ph) {
+    if (p.p_type == PT_LOAD) end = std::max(end, p.p_vaddr + p.p_memsz);
+    if (p.p_type == PT_LOAD && !(p.p_flags & PF_W) && p.p_vaddr == 0 && p.p_offset == 0) lazy = p.p_filesz;
+    else if (p.p_type == PT_LOAD) data = std::min(data, p.p_vaddr);
+    if (p.p_type == PT_DYNAMIC) dyn = p.p_offset, dynSize = p.p_filesz;
+    if (p.p_type == 0x70000001) {  // PT_ARM_EXIDX
+      exidx_start_ = kImageBase + p.p_vaddr;
+      exidx_count_ = p.p_memsz / 8;
     }
   }
   imageEnd_ = alignUp(kImageBase + end, kRegionAlign);
   if (imageEnd_ > kStubs) fatal("engine image too large for guest layout");
-  mapRegion(kImageBase, imageEnd_ - kImageBase);
-  for (int i = 0; i < eh->e_phnum; i++)
-    if (ph[i].p_type == PT_LOAD)
-      std::memcpy(host(kImageBase + ph[i].p_vaddr), image.data() + ph[i].p_offset, ph[i].p_filesz);
+  // From the page the data starts in, everything is there at once.
+  const uint32_t eager = kImageBase + (data & ~(hostPage_ - 1));
+  lazyEnd_ = std::min(kImageBase + lazy, eager);
+  provided_.assign((lazyEnd_ - kImageBase) / hostPage_ + 1, false);
+  if (mprotect(host(eager), imageEnd_ - eager, PROT_READ | PROT_WRITE) != 0) fatal("mprotect failed for guest region");
+  regions_.emplace_back(eager, imageEnd_ - eager);
+  for (const auto& p : ph) {
+    if (p.p_type != PT_LOAD) continue;
+    const uint32_t skip = p.p_vaddr == 0 ? std::min(p.p_filesz, lazyEnd_ - kImageBase) : 0;
+    if (!image_->read(p.p_offset + skip, host(kImageBase + p.p_vaddr + skip), p.p_filesz - skip)) fatal("the engine's file is damaged");
+  }
 
-  uint32_t symtab = 0, strtab = 0, rel = 0, relsz = 0, jmprel = 0, pltrelsz = 0, hash = 0,
-           init = 0, initsz = 0;
-  for (uint32_t d = kImageBase + dyn;; d += 8) {
-    uint32_t tag = r32(d), val = r32(d + 4);
-    if (tag == DT_NULL) break;
-    switch (tag) {
-      case DT_SYMTAB: symtab = val; break;
-      case DT_STRTAB: strtab = val; break;
+  uint32_t rel = 0, relsz = 0, pltrelsz = 0, init = 0, initsz = 0, strsz = 0;
+  for (const auto& d : table(dyn, dynSize, Elf32_Dyn{})) {
+    const uint32_t val = d.d_un.d_val;
+    if (d.d_tag == DT_NULL) break;
+    switch (d.d_tag) {
+      case DT_SYMTAB: symtab_ = val; break;
+      case DT_STRTAB: strtab_ = val; break;
+      case DT_STRSZ: strsz = val; break;
       case DT_REL: rel = val; break;
       case DT_RELSZ: relsz = val; break;
-      case DT_JMPREL: jmprel = val; break;
+      case DT_JMPREL: jmprel_ = val; break;
       case DT_PLTRELSZ: pltrelsz = val; break;
-      case DT_HASH: hash = val; break;
+      case DT_HASH: hash_ = val; break;
       case DT_INIT_ARRAY: init = val; break;
       case DT_INIT_ARRAYSZ: initsz = val; break;
     }
   }
-  uint32_t nsyms = r32(kImageBase + hash + 4);
+  const auto hashHead = table(hash_, 8, uint32_t{});
+  buckets_ = hashHead[0];
+  symbolCount_ = hashHead[1];
+  pltCount_ = pltrelsz / 8;
+  const uint32_t nsyms = symbolCount_;
+
+  // Sections identify PLT/code honestly even when dynamic function names are absent.
+  if (eh->e_shentsize == sizeof(Elf32_Shdr) && eh->e_shstrndx < eh->e_shnum &&
+      uint64_t(eh->e_shoff) + uint64_t(eh->e_shnum) * sizeof(Elf32_Shdr) <= image_->size()) {
+    const auto sh = table(eh->e_shoff, eh->e_shnum * uint32_t(sizeof(Elf32_Shdr)), Elf32_Shdr{});
+    auto strings = table(sh[eh->e_shstrndx].sh_offset, sh[eh->e_shstrndx].sh_size, char{});
+    strings.push_back(0);
+    for (const auto& section : sh)
+      if ((section.sh_flags & SHF_ALLOC) && section.sh_name < strings.size())
+        sections_.push_back({kImageBase + section.sh_addr, kImageBase + section.sh_addr + section.sh_size,
+                             &strings[section.sh_name], (section.sh_flags & SHF_EXECINSTR) != 0});
+  }
+  text_ = section(".text");
+  if (auto [begin, stop] = section(".rodata"); begin < stop) provideRange(begin, stop);  // the engine reads it directly
+  if (exidx_count_) {
+    const auto entries = table(exidx_start_ - kImageBase, exidx_count_ * 8, uint64_t{});
+    functions_.reserve(exidx_count_);
+    for (uint32_t i = 0; i < exidx_count_; i++) {
+      int32_t relative = int32_t(uint32_t(entries[i]) << 1) >> 1;  // PREL31, sign extended
+      functions_.push_back((exidx_start_ + 8 * i + uint32_t(relative)) & ~1u);
+    }
+    std::sort(functions_.begin(), functions_.end());
+  }
+
   std::vector<uint32_t> values(nsyms, 0);
-  std::vector<std::string> names(nsyms);
+  std::vector<ImportInfo*> imported(nsyms, nullptr);
   uint32_t stubCursor = kStubs, dataCursor = kImportData;
   std::vector<uint32_t> ifuncs;
-  for (uint32_t i = 0; i < nsyms; i++) {
-    auto s = hp<Elf32_Sym>(kImageBase + symtab + i * sizeof(Elf32_Sym));
-    names[i] = cstr(kImageBase + strtab + s->st_name);
-    if (s->st_shndx != SHN_UNDEF) {
-      values[i] = kImageBase + s->st_value;
-      if (ELF32_ST_TYPE(s->st_info) == STT_GNU_IFUNC) ifuncs.push_back(i);
-      if (!names[i].empty()) {
-        defined_.emplace(names[i], values[i]);
-        if (ELF32_ST_TYPE(s->st_info) == STT_FUNC || ELF32_ST_TYPE(s->st_info) == STT_GNU_IFUNC) {
-          uint32_t start = values[i] & ~1u;
-          // A zero-sized symbol identifies its entry only, never the following gap.
-          sorted_.push_back({start, start + std::max(1u, s->st_size), names[i]});
+  {
+    const auto symbols = table(symtab_, nsyms * uint32_t(sizeof(Elf32_Sym)), Elf32_Sym{});
+    auto names = table(strtab_, strsz, char{});
+    names.push_back(0);
+    for (uint32_t i = 0; i < nsyms; i++) {
+      const Elf32_Sym& s = symbols[i];
+      const char* name = s.st_name < names.size() ? &names[s.st_name] : "";
+      if (s.st_shndx != SHN_UNDEF) {
+        values[i] = kImageBase + s.st_value;
+        if (ELF32_ST_TYPE(s.st_info) == STT_GNU_IFUNC) ifuncs.push_back(i);
+      } else if (*name) {
+        ImportInfo info;
+        info.name = name;
+        if (ELF32_ST_TYPE(s.st_info) == STT_OBJECT) {
+          info.data = true;
+          info.stub = dataCursor;
+          dataCursor += 0x800;
+        } else {
+          info.stub = stubCursor;
+          writeTrap(stubCursor, kTrapImport | uint32_t(stubNames_.size()));
+          stubNames_.push_back(name);
+          stubThunks_.emplace_back();
+          stubCursor += 8;
         }
+        values[i] = info.stub;
+        imported[i] = &imports_.emplace(name, std::move(info)).first->second;
       }
-    } else if (!names[i].empty()) {
-      ImportInfo info;
-      info.name = names[i];
-      if (ELF32_ST_TYPE(s->st_info) == STT_OBJECT) {
-        info.data = true;
-        info.stub = dataCursor;
-        dataCursor += 0x800;
-      } else {
-        info.stub = stubCursor;
-        writeTrap(stubCursor, kTrapImport | uint32_t(stubNames_.size()));
-        stubNames_.push_back(names[i]);
-        stubThunks_.emplace_back();
-        stubCursor += 8;
-      }
-      values[i] = info.stub;
-      imports_.emplace(names[i], std::move(info));
     }
   }
   if (stubCursor > kStubs + 0x10000 || dataCursor > kHeapState) fatal("too many imports");
-  std::sort(sorted_.begin(), sorted_.end(), [](auto& a, auto& b) {
-    if (a.begin != b.begin) return a.begin < b.begin;
-    if (a.end != b.end) return a.end > b.end;
-    return a.name < b.name;
-  });
-  uint32_t maxEnd = 0;
-  for (const auto& s : sorted_) {
-    maxEnd = std::max(maxEnd, s.end);
-    symbolMaxEnd_.push_back(maxEnd);
-  }
-  // Sections identify PLT/code honestly even when dynamic function names are absent.
-  if (eh->e_shentsize == sizeof(Elf32_Shdr) && eh->e_shstrndx < eh->e_shnum &&
-      uint64_t(eh->e_shoff) + uint64_t(eh->e_shnum) * sizeof(Elf32_Shdr) <= image.size()) {
-    auto sh = reinterpret_cast<const Elf32_Shdr*>(image.data() + eh->e_shoff);
-    const auto& strings = sh[eh->e_shstrndx];
-    if (uint64_t(strings.sh_offset) + strings.sh_size <= image.size())
-      for (uint32_t i = 0; i < eh->e_shnum; i++) {
-        if (!(sh[i].sh_flags & SHF_EXECINSTR) || sh[i].sh_name >= strings.sh_size) continue;
-        const char* name = reinterpret_cast<const char*>(image.data() + strings.sh_offset + sh[i].sh_name);
-        if (!std::memchr(name, 0, strings.sh_size - sh[i].sh_name)) continue;
-        uint32_t begin = kImageBase + sh[i].sh_addr, end = begin + sh[i].sh_size;
-        codeRegions_.push_back({begin, end, name});
-        if (std::strcmp(name, ".plt") == 0) { pltBegin_ = begin; pltEnd_ = end; }
-      }
-  }
-  for (uint32_t i = 0; i < exidx_count_; i++) {
-    uint32_t at = exidx_start_ + 8 * i;
-    int32_t relative = int32_t(r32(at) << 1) >> 1;  // PREL31, sign extended
-    unwindStarts_.push_back((at + uint32_t(relative)) & ~1u);
-  }
-  std::sort(unwindStarts_.begin(), unwindStarts_.end());
-  for (uint32_t off = 0; off < pltrelsz; off += 8) {
-    uint32_t sym = r32(kImageBase + jmprel + off + 4) >> 8;
-    pltNames_.push_back(sym < names.size() ? names[sym] : "?");
-  }
 
   // GNU indirect functions (__atomic_fetch_add_4, used for the reference counts
   // of every std::string the engine's own code frees): the symbol is a resolver
@@ -265,16 +355,18 @@ void Guest::loadElf(const std::vector<uint8_t>& image) {
   constexpr uint32_t kHwcap = 0x7b0d7;
   for (uint32_t i : ifuncs) {
     uint32_t resolved = uint32_t(call(values[i], {kHwcap}));
-    NIN_LOGI("ifunc %s -> %s", names[i].c_str(), symbolize(resolved).c_str());
+    NIN_LOGI("ifunc %u -> %#x", i, resolved);
     values[i] = resolved;
-    defined_[names[i]] = resolved;
+    resolved_[i] = resolved;
   }
 
-  auto relocate = [&](uint32_t table, uint32_t size) {
-    for (uint32_t off = 0; off < size; off += 8) {
-      uint32_t where = kImageBase + r32(kImageBase + table + off);
-      uint32_t info = r32(kImageBase + table + off + 4);
-      uint32_t type = info & 0xff, sym = info >> 8;
+  for (const std::string& name : redirectable)
+    if (uint32_t address = symbol(name)) redirectSites_[address];
+  auto relocate = [&](uint32_t offset, uint32_t size) {
+    for (const auto& entry : table(offset, size, Elf32_Rel{})) {
+      uint32_t where = kImageBase + entry.r_offset;
+      uint32_t type = entry.r_info & 0xff, sym = entry.r_info >> 8;
+      if (where < lazyEnd_) fatal("relocation in the engine's code");
       uint32_t addend = r32(where), value = sym < nsyms ? values[sym] : 0;
       switch (type) {
         case R_ARM_NONE: continue;
@@ -285,17 +377,19 @@ void Guest::loadElf(const std::vector<uint8_t>& image) {
         default: fatal("unsupported relocation type " + std::to_string(type));
       }
       if (sym == 0 || sym >= nsyms || type == R_ARM_RELATIVE) continue;
-      auto it = imports_.find(names[sym]);
-      if (it != imports_.end() && !it->second.data) it->second.sites.push_back(where);
+      if (!redirectSites_.empty() && r32(where) == value) {
+        auto site = redirectSites_.find(value);
+        if (site != redirectSites_.end()) site->second.push_back(where);
+      }
+      if (imported[sym] && !imported[sym]->data) imported[sym]->sites.push_back(where);
     }
   };
   relocate(rel, relsz);
-  relocate(jmprel, pltrelsz);
+  relocate(jmprel_, pltrelsz);
   for (uint32_t i = 0; i < initsz / 4; i++) initArray_.push_back(r32(kImageBase + init + 4 * i));
-  NIN_LOGI("engine loaded: %zu imports, %zu symbols, %zu constructors", imports_.size(),
-           defined_.size(), initArray_.size());
-  bootLog(BootLine::Info, "linked " + std::to_string(defined_.size()) + " symbols, " +
-                              std::to_string(imports_.size()) + " imports");
+  const size_t defined = nsyms - imports_.size();
+  NIN_LOGI("engine loaded: %zu imports, %zu symbols, %zu constructors", imports_.size(), defined, initArray_.size());
+  bootLog(BootLine::Info, "linked " + std::to_string(defined) + " symbols, " + std::to_string(imports_.size()) + " imports");
 }
 
 void Guest::installNativeBlob() {
@@ -332,7 +426,7 @@ void Guest::installHardFloat(bool redirect) {
   bool haveOriginals = true;
   for (auto& o : originals) {
     uint32_t entry = symbol(o.name), jump = 0;
-    if (!entry || r32(entry) != o.first || !branch(o.trampoline + 4, entry + 4, jump)) {
+    if (!entry || code32(entry) != o.first || !branch(o.trampoline + 4, entry + 4, jump)) {
       haveOriginals = false;
       continue;
     }
@@ -374,6 +468,7 @@ void Guest::installHardFloat(bool redirect) {
       NIN_LOGW("keeping soft-float %s", name);
       continue;
     }
+    provide(from);
     w32(from, jump);
     cpu_->invalidateCode(from, 4);
     patched++;
@@ -388,9 +483,50 @@ void Guest::runConstructors() {
     if (fn != 0 && fn != 0xffffffff) call(fn, {});
 }
 
+// Looks the name up in the hash table the engine's file brings for that (System V ABI).
 uint32_t Guest::symbol(const std::string& mangled) const {
-  auto it = defined_.find(mangled);
-  return it == defined_.end() ? 0 : it->second;
+  if (auto it = symbolCache_.find(mangled); it != symbolCache_.end()) return it->second;
+  uint32_t h = 0;
+  for (unsigned char c : mangled) {
+    h = (h << 4) + c;
+    h ^= h >> 24 & 0xf0;
+    h &= 0x0fffffff;
+  }
+  uint32_t found = 0, i = 0;
+  std::string name(mangled.size() + 1, '\0');
+  if (buckets_) image_->read(hash_ + 4 * (2 + h % buckets_), &i, 4);
+  for (uint32_t steps = 0; i != 0 && i < symbolCount_ && steps < symbolCount_ && !found; steps++) {
+    Elf32_Sym s{};
+    if (!image_->read(symtab_ + i * uint32_t(sizeof s), &s, sizeof s)) break;
+    if (s.st_shndx != SHN_UNDEF && image_->read(strtab_ + s.st_name, name.data(), uint32_t(name.size())) &&
+        std::memcmp(name.data(), mangled.c_str(), name.size()) == 0) {
+      auto it = resolved_.find(i);
+      found = it != resolved_.end() ? it->second : kImageBase + s.st_value;
+    }
+    image_->read(hash_ + 4 * (2 + buckets_ + i), &i, 4);
+  }
+  symbolCache_[mangled] = found;
+  return found;
+}
+
+std::pair<uint32_t, uint32_t> Guest::section(const std::string& name) const {
+  for (const auto& s : sections_)
+    if (s.name == name) return {s.begin, s.end};
+  return {0, 0};
+}
+
+// The unwinder goes through its tables whenever the engine throws.
+std::pair<uint32_t, uint32_t> Guest::exidx() {
+  for (const char* name : {".ARM.extab", ".ARM.exidx"})
+    if (auto [begin, end] = section(name); begin < end) provideRange(begin, end);
+  return {exidx_start_, exidx_count_};
+}
+
+bool Guest::isEngineCode(uint32_t addr) const {
+  if (addr >= kNative && addr < kNative + sizeof(kFastlibcBlob)) return true;
+  for (const auto& s : sections_)
+    if (s.code && addr >= s.begin && addr < s.end) return true;
+  return false;
 }
 
 uint32_t Guest::importData(const std::string& name) const {
@@ -398,19 +534,34 @@ uint32_t Guest::importData(const std::string& name) const {
   return it == imports_.end() ? 0 : it->second.stub;
 }
 
-const Guest::SymbolRange* Guest::findSymbol(uint32_t addr) const {
+// The smallest function around `addr`. Goes through all symbols: only for messages.
+Guest::FoundSymbol Guest::findSymbol(uint32_t addr) const {
   addr &= ~1u;
-  auto it = std::upper_bound(sorted_.begin(), sorted_.end(), addr,
-                             [](uint32_t a, auto& s) { return a < s.begin; });
-  size_t i = size_t(it - sorted_.begin());
-  const SymbolRange* best = nullptr;
-  while (i > 0 && symbolMaxEnd_[i - 1] > addr) {
-    const auto& s = sorted_[--i];
-    if (addr >= s.begin && addr < s.end &&
-        (!best || s.end - s.begin < best->end - best->begin ||
-         (s.end - s.begin == best->end - best->begin && s.name < best->name))) best = &s;
+  FoundSymbol best;
+  Elf32_Sym part[256];
+  for (uint32_t i = 0; i < symbolCount_; i += 256) {
+    const uint32_t n = std::min(256u, symbolCount_ - i);
+    if (!image_->read(symtab_ + i * uint32_t(sizeof part[0]), part, n * uint32_t(sizeof part[0]))) break;
+    for (uint32_t k = 0; k < n; k++) {
+      const Elf32_Sym& s = part[k];
+      const uint32_t type = ELF32_ST_TYPE(s.st_info);
+      if (s.st_shndx == SHN_UNDEF || (type != STT_FUNC && type != STT_GNU_IFUNC)) continue;
+      const uint32_t begin = (kImageBase + s.st_value) & ~1u;
+      const uint32_t end = begin + std::max(1u, uint32_t(s.st_size));  // a zero-sized symbol is its entry only
+      if (addr < begin || addr >= end) continue;
+      if (best.end && end - begin > best.end - best.begin) continue;
+      std::string name = imageString(strtab_ + s.st_name);
+      if (name.empty() || (best.end && end - begin == best.end - best.begin && name >= best.name)) continue;
+      best = {begin, end, std::move(name)};
+    }
   }
   return best;
+}
+
+std::string Guest::imageString(uint32_t offset) const {
+  std::string text;
+  for (char c = 0; image_->read(offset, &c, 1) && c && text.size() < 4096; offset++) text += c;
+  return text;
 }
 
 std::pair<uint32_t, std::string> Guest::nearestSymbol(uint32_t addr) const {
@@ -422,33 +573,38 @@ std::pair<uint32_t, std::string> Guest::nearestSymbol(uint32_t addr) const {
     std::free(dem);
     return result;
   };
-  if (auto s = findSymbol(addr)) return {s->begin, demangle(s->name)};
-  for (const char* name : {"__atomic_fetch_add_4", "__atomic_add_fetch_4"}) {
-    auto it = defined_.find(name);
-    if (it != defined_.end() && addr == (it->second & ~1u))
-      return {addr, std::string("[resolved ") + name + " entry; extent unknown]"};
+  if (auto s = findSymbol(addr); s.end) return {s.begin, demangle(s.name)};
+  for (auto [number, at] : resolved_) {
+    if (addr != (at & ~1u)) continue;
+    Elf32_Sym s{};
+    image_->read(symtab_ + number * uint32_t(sizeof s), &s, sizeof s);
+    return {addr, "[resolved " + imageString(strtab_ + s.st_name) + " entry; extent unknown]"};
   }
   if (addr >= kStubs && (addr - kStubs) / 8 < stubNames_.size()) {
     uint32_t i = (addr - kStubs) / 8;
     const auto& name = stubNames_[i];
     return {kStubs + 8 * i, "[" + std::string(name.compare(0, 2, "gl") == 0 ? "gles" : "import") + " " + name + "]"};
   }
-  if (addr >= pltBegin_ && addr < pltEnd_) {
-    if (addr >= pltBegin_ + 20 && (pltEnd_ - pltBegin_ - 20) / 12 == pltNames_.size()) {
-      uint32_t i = (addr - pltBegin_ - 20) / 12;
-      return {pltBegin_ + 20 + i * 12, "[PLT " + demangle(pltNames_[i]) + "]"};
+  if (auto [begin, end] = section(".plt"); addr >= begin && addr < end) {
+    if (addr >= begin + 20 && (end - begin - 20) / 12 == pltCount_) {
+      const uint32_t i = (addr - begin - 20) / 12;
+      Elf32_Rel entry{};
+      Elf32_Sym s{};
+      image_->read(jmprel_ + 8 * i, &entry, sizeof entry);
+      image_->read(symtab_ + (entry.r_info >> 8) * uint32_t(sizeof s), &s, sizeof s);
+      return {begin + 20 + i * 12, "[PLT " + demangle(imageString(strtab_ + s.st_name)) + "]"};
     }
-    return {pltBegin_, "[PLT resolver/unknown entry]"};
+    return {begin, "[PLT resolver/unknown entry]"};
   }
   if (addr >= kNative && addr < kNative + sizeof(kFastlibcBlob)) return {kNative, "[native code]"};
   if (addr >= kJniArea && addr < kJniArea + 0x10000) return {addr & ~7u, "[jni table stub]"};
   if (addr >= kKuser) return {kKuser, "[kuser helpers]"};
   std::string region = "unmapped/unknown";
   uint32_t begin = addr & ~0xfffu;
-  for (const auto& r : codeRegions_) if (addr >= r.begin && addr < r.end) {
+  for (const auto& r : sections_) if (r.code && addr >= r.begin && addr < r.end) {
     region = r.name;
-    auto it = std::upper_bound(unwindStarts_.begin(), unwindStarts_.end(), addr);
-    if (it != unwindStarts_.begin() && *--it >= r.begin) begin = *it;
+    auto it = std::upper_bound(functions_.begin(), functions_.end(), addr);
+    if (it != functions_.begin() && *--it >= r.begin) begin = *it;
   }
   char buf[64];
   std::snprintf(buf, sizeof buf, " interval @%#x]", begin);
@@ -472,6 +628,15 @@ void Guest::routeToNative(const std::string& import, uint32_t guest_addr) {
   auto it = imports_.find(import);
   if (it == imports_.end()) return;
   for (uint32_t where : it->second.sites) w32(where, guest_addr);
+}
+
+void Guest::redirect(const std::string& name, uint32_t target) {
+  auto it = redirectSites_.find(symbol(name));
+  if (it == redirectSites_.end() || it->second.empty()) {
+    NIN_LOGW("nothing calls %s", name.c_str());
+    return;
+  }
+  for (uint32_t where : it->second) w32(where, target);
 }
 
 void Guest::addTrapTable(uint32_t address, uint32_t count, TrapHandler h) {
@@ -520,6 +685,8 @@ void Guest::onTrap(uint32_t number) {
 void Guest::onImport(uint32_t index) {
   if (index >= stubThunks_.size()) fatal("bad import trap");
   importCalls++;
+  lastImport_.store(index, std::memory_order_relaxed);
+  lastCaller_.store(reg(kLR), std::memory_order_relaxed);
   static const bool trace = std::getenv("NIN_TRACE_IMPORTS") != nullptr;
   if (trace) NIN_LOGI("import %s from %#x", stubNames_[index].c_str(), reg(kLR));
   Thunk& t = stubThunks_[index];

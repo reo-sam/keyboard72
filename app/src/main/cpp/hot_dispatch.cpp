@@ -40,7 +40,7 @@ bool refcountAddRequested() {
   return requested("NIN_REFCOUNT_ADD", "debug.nin.refcount_add");
 }
 
-bool installFloatDispatch(Guest& g, const std::vector<uint8_t>& image) {
+bool installFloatDispatch(Guest& g, const EngineImage& image) {
   // Replace 39 ARM float PLT veneers with ldr ip,[pc]; b original_entry;
   // literal_GOT_address. Keep the original r12, LR, flags and argument words.
   // Original entries still select the normal VFP/legacy arithmetic path.
@@ -50,7 +50,7 @@ bool installFloatDispatch(Guest& g, const std::vector<uint8_t>& image) {
   return true;
 }
 
-bool installByteCas(Guest& g, const std::vector<uint8_t>& image) {
+bool installByteCas(Guest& g, const EngineImage& image) {
   // The shim runs one guest thread. This internal byte compare-exchange keeps
   // all registers, NZCV, stack writes and the successful aligned-word store,
   // while using a byte load for the common failed comparison.
@@ -59,7 +59,7 @@ bool installByteCas(Guest& g, const std::vector<uint8_t>& image) {
   NIN_LOGI("byte compare-exchange enabled: verified single-threaded leaf");
   return true;
 }
-bool installRefcountAdd(Guest& g, const std::vector<uint8_t>& image) {
+bool installRefcountAdd(Guest& g, const EngineImage& image) {
   // Both add helpers retain their original stack footprint, scratch-register
   // results, flags and modulo-2^32 update. The existing single-guest-thread
   // contract makes their compare-exchange retries/barrier calls redundant.

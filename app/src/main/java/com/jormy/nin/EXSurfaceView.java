@@ -9,6 +9,7 @@ import android.view.SurfaceView;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -157,6 +158,15 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
 
     public void requestRender() {
         this.mGLThread.requestRender();
+    }
+
+    /**
+     * For the renderer, in onDrawFrame: waits up to {@code millis}, or until {@code awake} (checked
+     * whenever {@link #requestRender} is called) or something else needs the render thread. The UI
+     * thread waits for this thread when the surface goes away, so a plain sleep would hold it up.
+     */
+    protected static void rest(long millis, BooleanSupplier awake) {
+        ((GLThread) Thread.currentThread()).rest(millis, awake);
     }
 
     @Override // android.view.SurfaceHolder.Callback
@@ -725,6 +735,7 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                     // failed. Start over with a new context; the renderer hears of it
                     // in onSurfaceCreated and onSurfaceChanged.
                     Log.e(TAG, "render loop failed", e);
+                    com.lurebat.keyboard71.CrashReport.drawingFailed(e);
                     synchronized (EXSurfaceView.sGLThreadManager) {
                         stopEglSurfaceLocked();
                         stopEglContextLocked();
@@ -760,6 +771,25 @@ public class EXSurfaceView extends SurfaceView implements SurfaceHolder.Callback
 
         private boolean readyToDraw() {
             return !this.mPaused && this.mHasSurface && !this.mSurfaceIsBad && this.mWidth > 0 && this.mHeight > 0 && (this.mRequestRender || this.mRenderMode == 1);
+        }
+
+        void rest(long millis, BooleanSupplier awake) {
+            final long deadline = SystemClock.uptimeMillis() + millis;
+            synchronized (EXSurfaceView.sGLThreadManager) {
+                while (!awake.getAsBoolean() && this.mHasSurface && !this.mRequestPaused && !this.mSizeChanged
+                        && !this.mShouldReleaseEglContext && !this.mShouldExit && this.mEventQueue.isEmpty()) {
+                    long left = deadline - SystemClock.uptimeMillis();
+                    if (left <= 0) {
+                        return;
+                    }
+                    try {
+                        EXSurfaceView.sGLThreadManager.wait(left);
+                    } catch (InterruptedException e) {
+                        interrupt();
+                        return;
+                    }
+                }
+            }
         }
 
         public void setRenderMode(int renderMode) {

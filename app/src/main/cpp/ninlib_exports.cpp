@@ -1,5 +1,5 @@
 // The 15 com.jormy.nin.NINLib natives, implemented by running the original
-// 32-bit engine (asset nintype/libgl2jni-armeabi.so) under emulation.
+// 32-bit engine (asset nintype/libgl2jni-armeabi.nin) under emulation.
 //
 // Boot is lazy and happens on the first call that needs the engine; syncTiming
 // only records its argument (it arrives on the main thread before the GL
@@ -23,16 +23,22 @@
 #include "android_java.h"
 #include "backup.h"
 #include "boot_log.h"
+#include "crash_note.h"
 #include "engine.h"
 #include "log.h"
+#include "see_through.h"
+#include "startup_profile.h"
+#include "themes.h"
+#include "word_use.h"
 
 namespace {
 
-constexpr const char* kEngineAsset = "nintype/libgl2jni-armeabi.so";
+constexpr const char* kEngineAsset = "nintype/libgl2jni-armeabi.nin";  // see engine_image.h
 
 std::mutex g_bootLock;
-std::unique_ptr<nin::AndroidJavaHost> g_java;
-std::unique_ptr<nin::Engine> g_engine;
+// Never destroyed when the process exits: dynarmic's own statics may be gone by then.
+auto& g_java = *new std::unique_ptr<nin::AndroidJavaHost>;
+auto& g_engine = *new std::unique_ptr<nin::Engine>;
 
 int64_t nowMillis() {
   timeval tv{};
@@ -40,22 +46,34 @@ int64_t nowMillis() {
   return int64_t(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
 }
 
-std::vector<uint8_t> readEngineImage(JNIEnv* env) {
-  jclass utils = env->FindClass("com/jormy/nin/Utils");
-  jmethodID get = env->GetStaticMethodID(utils, "assetManager", "()Landroid/content/res/AssetManager;");
-  jobject jmgr = env->CallStaticObjectMethod(utils, get);
-  AAssetManager* mgr = AAssetManager_fromJava(env, jmgr);
+double monotonicMs() {
+  timespec ts{};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+std::unique_ptr<nin::EngineImage> openEngineImage(JNIEnv* env) {
+  // The asset stays open while the engine runs, and so does its manager.
+  static jobject manager = nullptr;
+  if (!manager) {
+    jclass utils = env->FindClass("com/jormy/nin/Utils");
+    jmethodID get = env->GetStaticMethodID(utils, "assetManager", "()Landroid/content/res/AssetManager;");
+    jobject local = env->CallStaticObjectMethod(utils, get);
+    manager = env->NewGlobalRef(local);
+    env->DeleteLocalRef(local);
+    env->DeleteLocalRef(utils);
+  }
+  AAssetManager* mgr = AAssetManager_fromJava(env, manager);
   AAsset* asset = mgr ? AAssetManager_open(mgr, kEngineAsset, AASSET_MODE_BUFFER) : nullptr;
   if (!asset) {
     NIN_LOGE("engine asset %s missing from the APK", kEngineAsset);
+    nin::writeCrashNote("the engine is missing from the app\n");
     std::abort();
   }
+  // Stored uncompressed in the APK, so this maps the file.
   auto* data = static_cast<const uint8_t*>(AAsset_getBuffer(asset));
-  std::vector<uint8_t> image(data, data + AAsset_getLength(asset));
-  AAsset_close(asset);
-  env->DeleteLocalRef(jmgr);
-  env->DeleteLocalRef(utils);
-  return image;
+  const size_t size = data ? size_t(AAsset_getLength(asset)) : 0;
+  return std::make_unique<nin::EngineImage>(data, size, !AAsset_isAllocated(asset), [asset] { AAsset_close(asset); });
 }
 
 // Start-up progress for the keyboard's boot screen (NINLib.engineStage), read
@@ -64,53 +82,84 @@ enum Stage : int { kNoEngine = 0, kLoading = 1, kStarting = 2, kBooted = 3, kIni
 std::atomic<int> g_stage{kNoEngine};
 int g_stepsDrawn = 0;  // GL thread
 
+// Starting ahead of time (NINLib.preload): a background thread boots the engine
+// and translates the code a start runs, until the keyboard wants the engine.
+std::atomic<bool> g_wanted{false};
+bool g_preloaded = false;        // the running engine was; guarded by g_bootLock
+std::string g_profilePath;       // guarded by g_bootLock until the keyboard is up
+size_t g_profileBlocks = 0;      // in the list as loaded or last saved
+int g_touches = 0;               // GL thread
+constexpr int kTouchesToSave = 200;  // a few words: their code belongs to a smooth start as well
+
+void saveProfile() {
+  std::vector<uint64_t> blocks = g_engine->guest().compiledBlocks();
+  const size_t count = blocks.size();
+  nin::saveStartupProfile(g_profilePath, std::move(blocks), g_profileBlocks);
+  g_profileBlocks = std::max(g_profileBlocks, count);
+}
+
+void boot(JNIEnv* env) {  // with g_bootLock
+  g_java = std::make_unique<nin::AndroidJavaHost>();
+  nin::Platform platform;
+  // The engine logs several lines per frame; forwarding them to logcat costs
+  // a syscall each. Opt in with `adb shell setprop debug.nin.enginelogs 1`.
+  char prop[PROP_VALUE_MAX] = {};
+  __system_property_get("debug.nin.enginelogs", prop);
+  platform.echo_engine_logs = prop[0] == '1';
+  platform.before_constructors = [] {
+    g_stage = kStarting;
+    nin::bootLog(nin::BootLine::Step, "starting engine");
+  };
+  nin::bootLogBegin();
+  nin::bootLog(nin::BootLine::Step, "loading engine");
+  g_stage = kLoading;
+  g_engine = std::make_unique<nin::Engine>(g_java.get(), platform);
+  g_java->setEnv(env);
+  std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
+  int64_t t0 = nowMillis();
+  std::unique_ptr<nin::EngineImage> image = openEngineImage(env);
+  char size[48];
+  std::snprintf(size, sizeof size, "read libgl2jni.so, %.1f MB (armeabi)", image->size() / 1048576.0);
+  nin::bootLog(nin::BootLine::Info, size);
+  g_engine->boot(std::move(image));
+  g_java->endCall();
+  g_stage = kBooted;
+  NIN_LOGI("engine booted in %lld ms", (long long)(nowMillis() - t0));
+}
+
+// The engine call that is running, for a keyboard that stops responding (NINLib.engineBusy).
+std::atomic<double> g_busySince{0};  // 0 when none is
+std::atomic<const char*> g_busyIn{""};
+
 // Holds the engine lock for one JNI entry and releases local handles after.
 class Entry {
  public:
   Entry(JNIEnv* env, jclass cls) {
+    g_wanted = true;
     {
-      std::lock_guard<std::mutex> boot(g_bootLock);
-      if (!g_engine) {
-        g_java = std::make_unique<nin::AndroidJavaHost>();
-        nin::Platform platform;
-        // The engine logs several lines per frame; forwarding them to logcat costs
-        // a syscall each. Opt in with `adb shell setprop debug.nin.enginelogs 1`.
-        char prop[PROP_VALUE_MAX] = {};
-        __system_property_get("debug.nin.enginelogs", prop);
-        platform.echo_engine_logs = prop[0] == '1';
-        platform.before_constructors = [] {
-          g_stage = kStarting;
-          nin::bootLog(nin::BootLine::Step, "starting engine");
-        };
+      std::lock_guard<std::mutex> lock(g_bootLock);
+      if (!g_engine) boot(env);
+      if (g_preloaded) {
+        g_preloaded = false;
         nin::bootLogBegin();
-        nin::bootLog(nin::BootLine::Step, "loading engine");
-        g_stage = kLoading;
-        g_engine = std::make_unique<nin::Engine>(g_java.get(), platform);
-        g_java->setEnv(env);
-        std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
-        int64_t t0 = nowMillis();
-        std::vector<uint8_t> image = readEngineImage(env);
-        NIN_LOGI("engine image read in %lld ms", (long long)(nowMillis() - t0));
-        char size[48];
-        std::snprintf(size, sizeof size, "read libgl2jni.so, %.1f MB (armeabi)", image.size() / 1048576.0);
-        nin::bootLog(nin::BootLine::Info, size);
-        g_engine->boot(image);
-        g_java->endCall();
-        g_stage = kBooted;
-        NIN_LOGI("engine booted in %lld ms", (long long)(nowMillis() - t0));
+        nin::bootLog(nin::BootLine::Step, "engine loaded ahead of time");
       }
     }
     lock_ = std::unique_lock<std::recursive_mutex>(g_engine->lock());
-    ++nesting();
+    if (++nesting() == 1) g_busySince = monotonicMs();
     g_java->setEnv(env);
     cls_ = g_java->wrapLocal(cls);
   }
   ~Entry() {
-    if (--nesting() == 0) g_java->endCall();
+    if (--nesting() > 0) return;
+    g_java->endCall();
+    g_busySince = 0;
+    g_busyIn = "";
   }
   uint32_t cls() const { return cls_; }
   uint32_t str(jstring s) { return g_java->wrapLocal(s); }
   uint64_t call(const char* name, std::vector<uint32_t> words) {
+    g_busyIn = name;
     words.insert(words.begin(), {g_engine->guestEnv(), cls_});
     return g_engine->callExport(std::string("Java_com_jormy_nin_NINLib_") + name, words);
   }
@@ -131,13 +180,6 @@ uint32_t bits(float f) {
 }
 
 bool g_synced = false;
-
-
-double monotonicMs() {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
-}
 
 // Lightweight performance log: every 2 s, frames per second and average/max
 // time spent in the engine per frame (step) and per touch event, as seen from Java.
@@ -192,6 +234,18 @@ void maybeSync(Entry& e) {
   e.call("syncTiming", {uint32_t(ms), uint32_t(ms >> 32)});
 }
 
+std::string bytesOf(JNIEnv* env, jbyteArray array) {
+  std::string bytes(size_t(env->GetArrayLength(array)), '\0');
+  env->GetByteArrayRegion(array, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  return bytes;
+}
+
+jbyteArray byteArray(JNIEnv* env, const std::string& bytes) {
+  jbyteArray out = env->NewByteArray(jsize(bytes.size()));
+  env->SetByteArrayRegion(out, 0, jsize(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+  return out;
+}
+
 }  // namespace
 
 extern "C" {
@@ -223,6 +277,8 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   paceSteps();  // before taking the engine lock
   Entry e(env, cls);
   maybeSync(e);
+  nin::finishImport(*g_engine);
+  nin::countUsedWords(*g_engine);
   double t0 = monotonicMs();
   e.call("step", {});
   double t1 = monotonicMs();
@@ -231,8 +287,60 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   if (g_stage == kDrawing && ++g_stepsDrawn >= 2) {
     g_stage = kReady;
     nin::bootLogEnd();
+    g_engine->guest().image().startDone();
+    saveProfile();
   }
   g_stats.frame(t1, t1 - t0);
+}
+
+// Starts the engine before the keyboard is shown (not part of the original API).
+// Called on a background thread when the service is created. Boots the engine,
+// then translates the code that earlier starts ran (startup_profile.h), a little
+// at a time, and stops as soon as the keyboard calls into the engine. Running
+// that code is left to the GL thread, which has the EGL context.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_preload(JNIEnv* env, jclass, jstring path) {
+  constexpr size_t kBatch = 32;
+  std::vector<uint64_t> blocks;
+  {
+    std::lock_guard<std::mutex> lock(g_bootLock);
+    if (g_profilePath.empty()) {
+      const char* chars = env->GetStringUTFChars(path, nullptr);
+      g_profilePath = chars ? chars : "";
+      if (chars) env->ReleaseStringUTFChars(path, chars);
+    }
+    if (g_engine) return;
+    const bool ahead = !g_wanted;
+    boot(env);
+    blocks = nin::loadStartupProfile(g_profilePath, g_engine->guest());
+    g_profileBlocks = blocks.size();
+    if (ahead && !g_wanted) {
+      g_preloaded = true;
+      nin::bootLogClear();
+    }
+  }
+  const double t0 = monotonicMs();
+  size_t done = 0;
+  while (done < blocks.size() && !g_wanted) {
+    std::lock_guard<std::mutex> lock(g_bootLock);  // the engine can't be restarted meanwhile
+    if (!g_engine || g_wanted) break;
+    std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
+    const size_t n = std::min(kBatch, blocks.size() - done);
+    g_engine->guest().precompile(blocks.data() + done, n);
+    done += n;
+    if (done == blocks.size()) g_engine->guest().image().startDone();
+  }
+  NIN_LOGI("preload: translated %zu of %zu blocks in %.0f ms", done, blocks.size(), monotonicMs() - t0);
+}
+
+// Gives memory back that the engine freed or won't need soon (not part of the
+// original API). For when the keyboard rests or is hidden: the engine waits
+// meanwhile, about a millisecond.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_trimMemory(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> lock(g_bootLock);
+  if (!g_engine) return;
+  std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
+  g_engine->guest().trimHeap();
+  g_engine->guest().image().trim();
 }
 
 // Restart from the launch page (not part of the original API): shuts the
@@ -255,6 +363,7 @@ JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_restartEngine(JNIEnv* env, 
   g_engine.reset();
   g_java.reset();
   g_synced = false;
+  g_preloaded = false;
   g_stage = kNoEngine;
   NIN_LOGI("engine shut down for a restart");
   return JNI_TRUE;
@@ -267,6 +376,25 @@ JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_bootLog(JNIEnv* env, jcla
   jbyteArray out = env->NewByteArray(jsize(text.size()));
   env->SetByteArrayRegion(out, 0, jsize(text.size()), reinterpret_cast<const jbyte*>(text.data()));
   return out;
+}
+
+// The file for the shim's own crash note (crash_note.h). No engine needed.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setCrashNoteFile(JNIEnv* env, jclass, jstring path) {
+  const char* chars = env->GetStringUTFChars(path, nullptr);
+  if (chars) nin::setCrashNoteFile(chars);
+  if (chars) env->ReleaseStringUTFChars(path, chars);
+}
+
+// What the engine is at, from any thread and without waiting for it; null if
+// nothing or if it is starting. Names of functions only.
+JNIEXPORT jstring JNICALL Java_com_jormy_nin_NINLib_engineBusy(JNIEnv* env, jclass) {
+  std::unique_lock<std::mutex> loaded(g_bootLock, std::try_to_lock);  // can't be unloaded meanwhile
+  if (!loaded) return env->NewStringUTF("the engine is being started or stopped");
+  const double since = g_busySince;
+  if (!g_engine || since == 0) return nullptr;
+  char head[96];
+  std::snprintf(head, sizeof head, "the engine is %.1f s into \"%s\"", (monotonicMs() - since) / 1000, g_busyIn.load());
+  return env->NewStringUTF((std::string(head) + "; last call out of it: " + g_engine->guest().lastImport()).c_str());
 }
 
 // Start-up progress (Stage above). No locks: polled from the UI thread.
@@ -299,6 +427,47 @@ JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupImport(JNIEnv* env, jclas
   return nin::importBackup(*g_engine, bytes);
 }
 
+// Themes (not part of the original API); see themes.h. Slot: 0 dark, 1 light.
+// All on the GL thread.
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_writeTheme(JNIEnv* env, jclass cls, jint slot, jbyteArray text) {
+  Entry e(env, cls);
+  return nin::writeTheme(*g_engine, nin::ThemeSlot(slot), bytesOf(env, text));
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_readTheme(JNIEnv* env, jclass cls, jint slot) {
+  Entry e(env, cls);
+  std::string text;
+  return nin::readTheme(*g_engine, nin::ThemeSlot(slot), text) ? byteArray(env, text) : nullptr;
+}
+
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setAppearance(JNIEnv* env, jclass cls, jint slot) {
+  Entry e(env, cls);
+  nin::setAppearance(*g_engine, nin::ThemeSlot(slot));
+}
+
+JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_shownTheme(JNIEnv* env, jclass cls) {
+  Entry e(env, cls);
+  return nin::shownTheme(*g_engine);
+}
+
+// Changes some properties of a theme and hands it back, null if the engine
+// doesn't take them; themeSpec lists them.
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_editTheme(JNIEnv* env, jclass cls, jbyteArray text, jbyteArray spec) {
+  Entry e(env, cls);
+  const std::string edited = nin::editTheme(*g_engine, bytesOf(env, text), bytesOf(env, spec));
+  return edited.empty() ? nullptr : byteArray(env, edited);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_themeSpec(JNIEnv* env, jclass cls, jbyteArray text) {
+  Entry e(env, cls);
+  return byteArray(env, nin::themeSpec(*g_engine, bytesOf(env, text)));
+}
+
+// Any thread; no engine needed.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setBackgroundOpacity(JNIEnv*, jclass, jfloat opacity) {
+  nin::setBackgroundOpacity(opacity);
+}
+
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_memTestStep(JNIEnv* env, jclass cls) {
   Entry e(env, cls);
   e.call("memTestStep", {});
@@ -312,6 +481,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_onTouchEvent(JNIEnv* env, jclas
   e.call("onTouchEvent", {uint32_t(id), uint32_t(action), bits(x), bits(y), bits(pressure), bits(size),
                           uint32_t(uint64_t(ms)), uint32_t(uint64_t(ms) >> 32)});
   g_stats.touch(monotonicMs() - t0);
+  if (g_touches < kTouchesToSave && ++g_touches == kTouchesToSave) saveProfile();
 }
 
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_onChangeAppOrTextbox(JNIEnv* env, jclass cls, jstring a, jstring b,

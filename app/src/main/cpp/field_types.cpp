@@ -18,7 +18,7 @@ constexpr EnginePatch kPatch{0x006a1a1c, 0xe3a010a3, 0xe3a01000};  // mov r1, #0
 
 }  // namespace
 
-bool installFieldTypes(Guest& g, const std::vector<uint8_t>& image) {
+bool installFieldTypes(Guest& g, const EngineImage& image) {
   if (!installEnginePatches(g, image, &kPatch, 1, "field types")) return false;
   NIN_LOGI("field types: the enter key no longer turns on peck mode");
   return true;

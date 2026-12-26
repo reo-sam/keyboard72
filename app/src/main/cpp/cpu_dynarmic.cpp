@@ -12,7 +12,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <new>
+#include <optional>
 #include <vector>
+
+#include <sys/mman.h>
 
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -82,6 +86,11 @@ class Callbacks final : public Dynarmic::A32::UserCallbacks {
   bool MemoryWriteExclusive32(VAddr a, std::uint32_t v, std::uint32_t e) override { return exclusive(a, v, e); }
   bool MemoryWriteExclusive64(VAddr a, std::uint64_t v, std::uint64_t e) override { return exclusive(a, v, e); }
 
+  std::optional<std::uint32_t> MemoryReadCode(VAddr a) override {
+    host_->provideCode(a);
+    return read<std::uint32_t>(a);
+  }
+  bool IsReadOnlyMemory(VAddr a) override { return host_->constant(a); }
   void InterpreterFallback(VAddr pc, size_t n) override;
   void CallSVC(std::uint32_t swi) override { host_->onTrap(swi); }
   void ExceptionRaised(VAddr pc, Exception e) override;
@@ -96,17 +105,25 @@ class Callbacks final : public Dynarmic::A32::UserCallbacks {
 class DynarmicCpu : public Cpu {
  public:
   DynarmicCpu(CpuHost* host, uint8_t* base) : host_(host), base_(base), callbacks_(*this, host), monitor_(1) {
-    pageTable_ = std::make_unique<std::array<std::uint8_t*, Dynarmic::A32::UserConfig::NUM_PAGE_TABLE_ENTRIES>>();
-    pageTable_->fill(nullptr);
+    // 8 MB of address space, all null; only the parts of it that are used take memory.
+    void* table = mmap(nullptr, sizeof(PageTable), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (table == MAP_FAILED) throw std::bad_alloc();
+    pageTable_ = static_cast<PageTable*>(table);
+  }
+  ~DynarmicCpu() override {
+    jits_.clear();
+    munmap(pageTable_, sizeof(PageTable));
   }
 
   const char* name() const override { return "dynarmic"; }
 
-  void mapRegion(uint32_t g, uint32_t size) override {
-    for (uint32_t p = g >> kPageBits; p < ((uint64_t(g) + size) >> kPageBits); p++)
-      (*pageTable_)[p] = base_ + (uint64_t(p) << kPageBits);
+  // Filled in as pages are used: translated code that finds nothing here asks through
+  // Callbacks (with fastmem it goes to memory directly and hardly ever looks).
+  uint8_t* hostPage(VAddr a) {
+    uint8_t*& page = (*pageTable_)[a >> kPageBits];
+    if (!page && host_->provide(a)) page = base_ + (uint64_t(a >> kPageBits) << kPageBits);
+    return page;
   }
-  uint8_t* hostPage(VAddr a) const { return (*pageTable_)[a >> kPageBits]; }
 
   uint32_t reg(int r) override { return r == kCPSR ? jit().Cpsr() : jit().Regs()[size_t(r)]; }
   void setReg(int r, uint32_t v) override {
@@ -128,7 +145,7 @@ class DynarmicCpu : public Cpu {
     if (size_t(depth_) > jits_.size()) {
       Dynarmic::A32::UserConfig config;
       config.callbacks = &callbacks_;
-      config.page_table = pageTable_.get();
+      config.page_table = pageTable_;
       // Keep the page table and fault recompilation fallback. Exclusive accesses
       // retain their ordinary path; fastmem_exclusive_access is not fully accurate.
       if (fastmem_) config.fastmem_pointer = reinterpret_cast<uintptr_t>(base_);
@@ -154,6 +171,14 @@ class DynarmicCpu : public Cpu {
   }
   void stop() override { jit().HaltExecution(Dynarmic::HaltReason::UserDefined1); }
 
+  // Of the first instance only: the second one runs little but the guest allocator.
+  std::vector<uint64_t> compiledBlocks() override {
+    return jits_.empty() ? std::vector<uint64_t>() : jits_[0]->CompiledLocations();
+  }
+  void precompile(const uint64_t* blocks, size_t count) override {
+    if (!jits_.empty()) jits_[0]->Precompile(blocks, count);
+  }
+
   void invalidateCode(uint32_t a, uint32_t n) override {
     for (auto& j : jits_) j->InvalidateCacheRange(a, n);
   }
@@ -173,7 +198,8 @@ class DynarmicCpu : public Cpu {
   const bool fastmem_ = jitFastmemRequested();
   Callbacks callbacks_;
   Dynarmic::ExclusiveMonitor monitor_;
-  std::unique_ptr<std::array<std::uint8_t*, Dynarmic::A32::UserConfig::NUM_PAGE_TABLE_ENTRIES>> pageTable_;
+  using PageTable = std::array<std::uint8_t*, Dynarmic::A32::UserConfig::NUM_PAGE_TABLE_ENTRIES>;
+  PageTable* pageTable_;
   std::vector<std::unique_ptr<Dynarmic::A32::Jit>> jits_;
   int depth_ = 0;
   bool faulted_ = false;

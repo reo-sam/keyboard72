@@ -34,7 +34,7 @@ bool diagnosticBypassRequested() {
 #endif
 }
 
-bool installDiagnosticBypass(Guest& g, const std::vector<uint8_t>& image) {
+bool installDiagnosticBypass(Guest& g, const EngineImage& image) {
   if (!installEnginePatches(g, image, patches, 4, "diagnostic bypass")) return false;
   NIN_LOGI("diagnostic bypass enabled: Moopad tracking and QB reporting (4 verified ARM patches)");
   return true;

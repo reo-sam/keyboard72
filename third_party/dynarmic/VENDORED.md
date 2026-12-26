@@ -24,7 +24,27 @@ commits, except for the changes listed below. Licenses: `LICENSE.txt`
 - `src/dynarmic/backend/arm64/address_space.{h,cpp}`: compact per-block
   bookkeeping (see that commit's message). It cut the keyboard's memory after
   typing on a test phone from 517 to 330 MB with unchanged typing times.
+- The same files, `a32_address_space.{h,cpp}`, `emit_arm64.{h,cpp}` and
+  `emit_arm64_memory.cpp`: what was left of it, five hash tables and an interval
+  map with a set per block, is now four arrays of offsets into the code cache and
+  one open-addressed table. For the 107,000 blocks of a start that is about 8
+  instead of 80 MB, and translating takes less time. Relinking flushes the
+  instruction cache for the changed instructions only. `InvalidateCacheRanges`
+  goes through all blocks; it is hardly ever used here.
 - `src/dynarmic/common/memory_pool.cpp`: freed IR instruction slabs (one per
   compiled block, a few hundred KiB each) are kept per thread for reuse. With
   GrapheneOS's hardened allocator every such allocation was a fresh mapping,
   and that alone more than doubled the engine's start-up time.
+- `src/dynarmic/backend/arm64/{a32_address_space,address_space,emit_arm64_a32}.cpp`,
+  `address_space.h`: a jump whose target is not known when it is compiled looks
+  the target up in a table of 8,192 recent ones in emitted code, instead of
+  leaving it for the block map each time. Taken from
+  [Keyboard 67](https://github.com/Noorquacker/keyboard67) (Noorquacker), as are
+  the next two. Counted under emulation, 99.5% fewer trips to the block map while
+  typing. The table and the return stack are emptied when the code cache is.
+- `a32_address_space.cpp`: the verification pass, a check for dynarmic's own
+  developers, is not run on every block.
+- `src/dynarmic/interface/A32/a32.h`, `a32_interface.cpp`,
+  `address_space.{h,cpp}`: `Jit::Precompile` and `Jit::CompiledLocations`, to
+  compile a list of blocks ahead of running them. The instruction cache is
+  flushed for the new code only.

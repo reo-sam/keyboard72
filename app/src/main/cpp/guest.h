@@ -7,6 +7,7 @@
 // host "thunks"; see bionic_hle.cpp, gles_bridge.cpp, jni_bridge.cpp.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "cpu.h"
+#include "engine_image.h"
 
 namespace nin {
 
@@ -96,15 +98,33 @@ class Guest : public CpuHost {
   std::string str(uint32_t g) const { return g ? std::string(cstr(g)) : std::string(); }
   std::string stdstring(uint32_t obj) const;  // GNU COW std::string object
 
+  // Most of the engine's file is code that never runs here, and tables only the
+  // loader reads. That part comes into memory where it is used: true if something is
+  // (now) at this address. Host code that reads or patches the engine's code calls
+  // this first.
+  bool provide(uint32_t address) override;
+  // The same for all of the function at `address`, before it is translated: with the
+  // tables between its instructions, translated code never finds a page missing.
+  void provideCode(uint32_t address) override;
+
   // Guest heap (guest-native allocator from native/fastlibc.c).
   uint32_t malloc(uint32_t n);
   uint32_t heapUsed() const { return r32(kHeapState) - kHeap; }  // bytes below the allocator's top
   void free(uint32_t p);
+  // Gives the pages inside large free blocks back to the system. They come back
+  // zeroed when the block is used again. Returns the bytes looked at.
+  size_t trimHeap();
   uint32_t allocCString(const std::string& s);
   uint32_t allocBytes(const void* data, uint32_t n);
 
   // --- loading -----------------------------------------------------------
-  void loadElf(const std::vector<uint8_t>& image);
+  // `redirectable`: functions of the image that redirect() may be used on.
+  void loadElf(std::unique_ptr<EngineImage> image, const std::vector<std::string>& redirectable = {});
+  EngineImage& image() { return *image_; }
+  std::pair<uint32_t, uint32_t> section(const std::string& name) const;  // {0, 0} if there is none
+  // Sends calls to one of the image's exported functions to `target` instead. Its
+  // own code calls those through its import table, so all of them are caught.
+  void redirect(const std::string& symbol, uint32_t target);
   void installNativeBlob();  // also installHardFloat() unless NIN_SOFT_FLOAT is set
   // Branch the engine's soft-float routines to VFP code (redirect=false only
   // prepares the trampolines back to the originals).
@@ -117,12 +137,15 @@ class Guest : public CpuHost {
   uint32_t importData(const std::string& name) const;
   void setThunk(const std::string& import, Thunk t);
   void routeToNative(const std::string& import, uint32_t guest_addr);
-  std::pair<uint32_t, uint32_t> exidx() const { return {exidx_start_, exidx_count_}; }
+  std::pair<uint32_t, uint32_t> exidx();  // for the engine's own unwinder
   uint32_t imageEnd() const { return imageEnd_; }
 
   // --- execution ---------------------------------------------------------
   // Call guest code (AAPCS words). Re-entrant: thunks may call back in.
   uint64_t call(uint32_t addr, const std::vector<uint32_t>& args);
+  bool isEngineCode(uint32_t addr) const;
+  std::vector<uint64_t> compiledBlocks() const { return cpu_->compiledBlocks(); }
+  void precompile(const uint64_t* blocks, size_t count) { cpu_->precompile(blocks, count); }
   const char* cpuName() const { return cpu_->name(); }
   uint32_t reg(int r) const { return cpu_->reg(r); }
   void setReg(int r, uint32_t v) { cpu_->setReg(r, v); }
@@ -133,6 +156,12 @@ class Guest : public CpuHost {
   void retF(float f) { uint32_t w; std::memcpy(&w, &f, 4); ret32(w); }
   void retD(double d) { uint64_t w; std::memcpy(&w, &d, 8); ret64(w); }
   [[noreturn]] void fatal(const std::string& what);
+  // Remembers which of the engine's own checks fails, for fatal(): what follows
+  // is only a raise(). `check` is in the engine's constants, or it is left out.
+  void watchAssertions();
+  // The import called last and from where; for a call that does not come back.
+  // From any thread, as long as the engine stays loaded.
+  std::string lastImport() const;
 
   // A table of `count` 8-byte trap stubs at `address` (e.g. JNIEnv functions);
   // calling stub i invokes handler(guest, i).
@@ -144,6 +173,7 @@ class Guest : public CpuHost {
   void onTrap(uint32_t number) override;
   void onFault(const std::string& what) override;
   std::string describe(uint32_t address) const override { return symbolize(address); }
+  bool constant(uint32_t address) const override { return address >= text_.first && address < text_.second; }
 
   uint32_t importCalls = 0;
   // Whether the loaded image is the known original engine (engine_patch.cpp); -1 until checked.
@@ -152,28 +182,42 @@ class Guest : public CpuHost {
  private:
   void onImport(uint32_t index);
   void installKuser();
-  void logGuestBacktrace();
+  std::string logGuestBacktrace();
   void writeTrap(uint32_t address, uint32_t number);
-  struct SymbolRange { uint32_t begin, end; std::string name; };
-  const SymbolRange* findSymbol(uint32_t addr) const;
+  struct Section { uint32_t begin, end; std::string name; bool code; };
+  struct FoundSymbol { uint32_t begin = 0, end = 0; std::string name; };
+  FoundSymbol findSymbol(uint32_t addr) const;
+  std::string imageString(uint32_t offset) const;
+  void provideRange(uint32_t begin, uint32_t end);
+  uint32_t code32(uint32_t address);
 
   uint8_t* base_ = nullptr;
   std::unique_ptr<Cpu> cpu_;
   std::map<std::string, ImportInfo> imports_;
   std::vector<std::string> stubNames_;  // index (address - kStubs)/8
   std::vector<Thunk> stubThunks_;
-  std::map<std::string, uint32_t> defined_;           // mangled name -> address
-  std::vector<SymbolRange> sorted_;  // ELF FUNC/IFUNC extents, including aliases
-  std::vector<uint32_t> symbolMaxEnd_;  // prefix max, for overlapping extents
-  std::vector<SymbolRange> codeRegions_;
-  std::vector<uint32_t> unwindStarts_;
-  uint32_t pltBegin_ = 0, pltEnd_ = 0;
-  std::vector<std::string> pltNames_;
+  std::map<uint32_t, std::vector<uint32_t>> redirectSites_;  // function address -> relocated words
+  std::vector<std::pair<uint32_t, uint32_t>> regions_;  // mapped guest memory, but for the next
+  std::unique_ptr<EngineImage> image_;
+  uint32_t lazyEnd_ = kImageBase;        // [kImageBase, here) is provided piece by piece
+  std::vector<bool> provided_;           // by host page
+  uint32_t hostPage_;
+  std::vector<Section> sections_;
+  std::pair<uint32_t, uint32_t> text_{0, 0};
+  std::pair<uint32_t, uint32_t> function_{0, 0};  // provided last
+  std::vector<uint32_t> functions_;      // where each starts, from the unwind table
+  // The engine's own symbol table answers symbol(); these are its places in the file.
+  uint32_t symtab_ = 0, strtab_ = 0, hash_ = 0, buckets_ = 0, symbolCount_ = 0;
+  uint32_t jmprel_ = 0, pltCount_ = 0;
+  std::map<uint32_t, uint32_t> resolved_;  // symbol number -> address, for indirect functions
+  mutable std::unordered_map<std::string, uint32_t> symbolCache_;
   std::vector<uint32_t> initArray_;
   uint32_t exidx_start_ = 0, exidx_count_ = 0;
   uint32_t imageEnd_ = 0;
   uint32_t mallocFn_ = 0, freeFn_ = 0;
   int depth_ = 0;
+  std::string failedCheck_;
+  std::atomic<uint32_t> lastImport_{0}, lastCaller_{0};
   std::string pendingError_;
   std::vector<TrapHandler> trapTables_;
 };

@@ -1,4 +1,6 @@
-# Keyboard 72
+# Nin4life
+
+Keyboard 72 under a new name (from 72.0.4 on), with parts of Keyboard 67.
 
 Nintype (or keyboard 69 on android) ported to arm64. Tested on a pixel 10. Forked from lurebat's
 [Keyboard 71](https://github.com/lurebat/keyboard71), which is itself a (very good!) attempt at fixing up and modernizing nintype.
@@ -45,6 +47,81 @@ Thanks for a great keyboard jormy!
 - When Android takes the keyboard's OpenGL context away, the engine restarts in place (about as long as a first
   start) instead of the app closing
 
+### 72.0.2
+
+Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67), fitted to this app:
+
+- Emoji are drawn in color with the phone's own emoji font, on the emoji board and everywhere else in the keyboard
+- The emoji board lists newer emoji, as far as the phone can draw them
+- Flags, families and skin tones stay whole in the recent emoji, and backspace removes them whole
+- The engine starts in the background when the keyboard service does, with the code it needed last time
+- Less work per frame and touch in the emulator, and next to none while the keyboard is open but not used
+
+### 72.0.3
+
+- Crash report on the launch page: why the keyboard last closed or stopped taking touches, with the version and
+  the app it was up in, to save or share. It has no typed text, learned words or field contents, and stays on the
+  phone unless you send it
+
+### 72.0.4
+
+- The app is called Nin4life. The name is set in `app/build.gradle` alone (`appLabel`); the application id and the
+  keyboard service keep theirs, so it installs as an update
+- A manual on the launch page, with a search: how to type, correct, teach words, use emoji and shortcuts, set
+  things up and look after the app. It is one text file, `app/src/main/res/raw/manual.txt`, written fresh from the
+  engine's own help pages and tried out against the engine
+
+### 72.0.5
+
+- The manual covers more: symbols with the space bar held, the symbol board under the period key, flicks from the
+  space bar, your own shortcuts and actions, the option search and Simple Mode. Its topics were checked against the
+  [Nintype Manual](https://www.reddit.com/r/nintype/comments/2wvmsj/manual_the_nintype_manual/) by Secretss and
+  others on r/nintype, and only what this engine does is in it
+
+### 72.0.6
+
+- Weekly copy of the learned words: choose a folder once on the launch page, and once a week, while the keyboard is
+  open and nobody types, the words export is written there. A new copy is read back before the oldest beyond the
+  newest four is removed. Import takes the files like any words export
+
+### 72.0.7
+
+- Better guesses before the keyboard has learned anything: every English word is rated by how often people use it
+  (most of the 77,000 had the same rating), 3,400 newer words and 190,000 word pairs are in. On simulated swipes over
+  text that was not used for tuning, about a quarter fewer words of everyday text came out wrong, at the same speed.
+  Learned words and ratings stay as they are. How it was made, its sources and their terms:
+  [research/wordlist](research/wordlist/README.md)
+- The first start after this update takes a few seconds longer, because the engine builds its dictionary again
+
+### 72.0.8
+
+- The manual explains the launch page: every kind of input field, its three choices, Incognito, Reset defaults, Extras
+  and the crash report
+
+### 72.0.9
+
+- Themes on the launch page: pick one of the engine's 27, change its background color, letters and key shapes, save
+  it under a name and pick it again later, or keep all of them in a file. The keyboard shows every choice at once. A
+  theme made in the engine's own editor shows up there too, and is saved before another one takes its place
+- The background can be see-through, down to 30% solid, with the letters solid
+- One theme as before, or one for Android's light mode and one for dark mode
+- Nothing looks different until something is chosen
+- The keyboard learns from use. Until now only corrections changed how likely a word is; a word you simply use now
+  climbs too, a rare one quickly, an everyday one hardly. In simulated typing, after about 10,000 words by one writer,
+  about 30% fewer words of that writer's later text came out wrong, and other text was guessed as well as before.
+  Fields set to Private teach nothing, and a word you delete or correct soon after does not count
+- Deleting a word and typing another teaches the keyboard again which of the two you meant. That had been lost since
+  Keyboard 71
+- The words export and the weekly copy hold the learned word pairs as well. Older files import as before
+- Fixed: the keyboard closed after about 950 swiped words without a restart, because the emulator never used the
+  addresses of closed files again
+- A word that is deleted and typed again within about a second may come out as another one: the engine's own rule,
+  back together with learning from deletions
+- Fixed: a word the list writes with a capital, such as a name or a day, lost it once its rating changed, by a
+  correction or a thumb. An old fault of the engine that learning from use would have made common
+- Less memory: the engine is packed in the APK and only the parts that run are unpacked, freed memory goes back to
+  Android when the keyboard rests or is hidden, and the emulator keeps less about the code it translated
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
@@ -57,6 +134,9 @@ NDK 27.2.12479018 and CMake 3.22.1.
 The APK ends up in `app/build/outputs/apk/`. `build-apk.sh` keeps the SDK and
 Gradle's cache inside the project folder (`.android-sdk`, `.gradle-home`)
 unless `ANDROID_HOME` or `GRADLE_USER_HOME` is set. Only arm64 is built.
+
+An APK updates an installed one, and keeps its words and settings, only if both have the same application id and
+signing key and the new one a higher `versionCode` (`app/build.gradle`).
 
 dynarmic is included in `third_party/dynarmic`; `VENDORED.md` there says which
 version it is and what was changed.

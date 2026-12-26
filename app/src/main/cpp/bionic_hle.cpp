@@ -242,6 +242,41 @@ struct Bionic {
   }
 
   uint32_t mmapGuest(uint32_t length, uint32_t prot, uint32_t flags, int fd, uint32_t offset);
+
+  // Ranges given back by munmap, by address. The engine maps small files anew
+  // for nearly every word, so addresses that were never used again ran out
+  // after an hour or so of typing, and the keyboard closed.
+  std::map<uint32_t, uint32_t> freeRanges;
+
+  uint32_t takeMapRange(uint32_t size) {
+    for (auto it = freeRanges.begin(); it != freeRanges.end(); ++it) {
+      if (it->second < size) continue;
+      const auto [addr, length] = *it;
+      freeRanges.erase(it);
+      if (length > size) freeRanges[addr + size] = length - size;
+      return addr;
+    }
+    if (size > kMmap + kMmapSize - mmapTop) g.fatal("guest mmap arena exhausted");
+    const uint32_t addr = mmapTop;
+    mmapTop += size;
+    return addr;
+  }
+
+  void returnMapRange(uint32_t addr, uint32_t size) {
+    auto next = freeRanges.lower_bound(addr);
+    if (next != freeRanges.end() && next->first == addr + size) {
+      size += next->second;
+      next = freeRanges.erase(next);
+    }
+    if (next != freeRanges.begin()) {
+      auto before = std::prev(next);
+      if (before->first + before->second == addr) {
+        before->second += size;
+        return;
+      }
+    }
+    freeRanges[addr] = size;
+  }
 };
 
 // ---------------------------------------------------------------- printf
@@ -330,7 +365,7 @@ std::string cFormat(Guest& g, const char* fmt, Args& a) {
         a.u32();
         break;
       default:
-        g.fatal(std::string("unsupported printf conversion in: ") + fmt);
+        g.fatal("unsupported printf conversion, called from " + g.symbolize(g.reg(kLR)));
     }
   }
   return out;
@@ -352,9 +387,7 @@ uint8_t ctypeFlags(int c) {
 
 uint32_t Bionic::mmapGuest(uint32_t length, uint32_t prot, uint32_t flags, int fd, uint32_t offset) {
   const uint32_t size = (length + kRegionAlign - 1) & ~(kRegionAlign - 1);
-  if (mmapTop + size > kMmap + kMmapSize) g.fatal("guest mmap arena exhausted");
-  uint32_t addr = mmapTop;
-  mmapTop += size;
+  const uint32_t addr = takeMapRange(size);
   const bool anonymous = (flags & 0x20) || fd < 0;
   if (!anonymous) {
     const long page = sysconf(_SC_PAGESIZE);
@@ -365,6 +398,7 @@ uint32_t Bionic::mmapGuest(uint32_t length, uint32_t prot, uint32_t flags, int f
       void* r = ::mmap(g.host(addr), length, hprot, hflags, fd, off_t(offset));
       if (r == MAP_FAILED) {
         hostErrno();
+        returnMapRange(addr, size);
         return 0xffffffff;
       }
       maps.push_back({addr, size, true});
@@ -560,6 +594,7 @@ void installBionic(Engine& e) {
         // Replace the pages with fresh anonymous memory; keep the guest mapping.
         ::mmap(g.host(it->addr), it->length, PROT_READ | PROT_WRITE,
                MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        b->returnMapRange(it->addr, it->length);
         b->maps.erase(it);
         break;
       }

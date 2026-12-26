@@ -84,7 +84,7 @@ import kotlinx.coroutines.runBlocking
  * The launch page in a technical-drawing style: a fixed drafting grid, hairline
  * frames, monospace labels and numbered sheets. Nothing animates.
  */
-private object Draft {
+internal object Draft {
     val paper = Color(0xFF0C0F13)
     val gridMinor = Color(0xFF131920)
     val gridMajor = Color(0xFF1A222B)
@@ -98,7 +98,7 @@ private object Draft {
 }
 
 @Composable
-private fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
+internal fun Mono(text: String, color: Color = Draft.ink, size: TextUnit = 13.sp, spacing: TextUnit = 1.sp,
                  weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, align: TextAlign? = null) =
     Text(text, color = color, fontSize = size, fontFamily = Draft.mono, letterSpacing = spacing, fontWeight = weight,
         lineHeight = size * 1.4f, modifier = modifier, textAlign = align)
@@ -136,7 +136,7 @@ private fun DrawScope.cornerTicks(color: Color) {
 
 /** A numbered sheet: hairline frame, corner ticks and a header rule. */
 @Composable
-private fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Sheet(number: String, title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .padding(top = 22.dp)
@@ -159,7 +159,7 @@ private fun Sheet(number: String, title: String, content: @Composable ColumnScop
 
 /** A rectangular outlined button with a monospace label. */
 @Composable
-private fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -176,7 +176,7 @@ private fun DraftButton(label: String, enabled: Boolean = true, filled: Boolean 
 
 /** One choice among several, as a row of boxes; the chosen one is inked in. */
 @Composable
-private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         for (option in options) {
             val on = option == selected
@@ -198,15 +198,55 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DraftField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = { Mono(hint, Draft.dim, 14.sp) },
+        textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
+        shape = RoundedCornerShape(0.dp),
+        colors = TextFieldDefaults.outlinedTextFieldColors(
+            cursorColor = Draft.accent,
+            focusedBorderColor = Draft.accent,
+            unfocusedBorderColor = Draft.line,
+            containerColor = Draft.paper,
+        ),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Somewhere to try the keyboard. */
+@Composable
+internal fun TestField(focus: FocusRequester) {
+    var text by rememberSaveable { mutableStateOf("") }
+    DraftField(text, { text = it }, "> type here_", Modifier.focusRequester(focus))
+}
+
+@Composable
+internal fun NameField(name: String, onChange: (String) -> Unit) = DraftField(name, onChange, "> a name for it_")
+
+/** The way back from a page of its own. */
+@Composable
+internal fun BackLabel(back: () -> Unit) {
+    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
+        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
+}
+
 /** Title. */
 @Composable
 private fun Header() {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Mono("KEYBOARD 72", Draft.ink, 30.sp, 6.sp, FontWeight.Bold)
+        Mono(BuildConfig.APP_NAME.uppercase(), Draft.ink, 30.sp, 6.sp, FontWeight.Bold)
     }
 }
 
-private const val KEYBOARD_HINT = "The keyboard did not open. Make Keyboard 72 the current keyboard, then try again."
+/** The name of a file saved from the launch page: the app, what it holds and the day. */
+internal fun exportName(content: String) =
+    "${BuildConfig.APP_NAME.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$content-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.txt"
+
+internal const val KEYBOARD_HINT = "The keyboard did not open. Make ${BuildConfig.APP_NAME} the current keyboard, then try again."
 
 private fun whenWindowFocused(view: View, action: () -> Unit) {
     if (view.hasWindowFocus()) return action()
@@ -247,8 +287,7 @@ private fun FieldsPage(number: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rules by remember { FieldRules.flow(context) }.collectAsState(initial = FieldRules.defaults())
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Mono("< BACK", Draft.accent, 13.sp, 2.sp, FontWeight.Bold,
-        modifier = Modifier.clickable { back() }.padding(top = 8.dp, bottom = 4.dp))
+    BackLabel(back)
     Sheet(number, "Input fields") {
         for (group in FieldRules.Group.values()) {
             val rule = rules[group] ?: group.default
@@ -343,8 +382,7 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             closeKeyboard()
             if (result is Backups.Result.Exported) {
                 pending = kind to result.text
-                val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                save.launch("keyboard72-${kind.fileName}-$date.txt")
+                save.launch(exportName(kind.fileName))
             } else {
                 status = KEYBOARD_HINT
             }
@@ -364,6 +402,8 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             Spacer(Modifier.height(10.dp))
             Mono("> $it", Draft.ink, 12.sp, 0.3.sp)
         }
+        Spacer(Modifier.height(18.dp))
+        WeeklyCopyPart(openKeyboard, closeKeyboard)
     }
 }
 
@@ -401,12 +441,15 @@ private fun ExtrasSheet(number: String, openKeyboard: () -> Unit) {
 @Composable
 private fun ThanksSheet(number: String) {
     Sheet(number, "Special thanks") {
-        Mono("lurebat/keyboard71", Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
-        Mono("jormy/nintype", Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
+        for (name in listOf("jormy/nintype", "lurebat/keyboard71", "squarewell/keyboard72", "srwi/keyboard72", "Noorquacker/keyboard67")) {
+            Mono(name, Draft.ink, 13.sp, 1.sp, modifier = Modifier.padding(vertical = 2.dp))
+        }
     }
 }
 
 class NINActivity : ComponentActivity() {
+
+    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, CRASHES }
 
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
@@ -417,6 +460,9 @@ class NINActivity : ComponentActivity() {
     @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class)  // keyboard controller, text field colors
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReport.install(this)
+        WeeklyCopy.load(this)
+        runBlocking { Themes.load(this@NINActivity) }
         window.statusBarColor = 0xFF0C0F13.toInt()
         window.navigationBarColor = 0xFF0C0F13.toInt()
 
@@ -441,12 +487,20 @@ class NINActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The input field settings are a page of their own; Back returns.
-                var fieldsPage by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = fieldsPage) { fieldsPage = false }
+                // The manual, the input fields, the themes and the crash report are pages of their own; Back returns.
+                var page by rememberSaveable { mutableStateOf(Page.MAIN) }
+                BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
                 val mainScroll = rememberScrollState()
+                val openKeyboard = {
+                    // After a file picker closes, this window regains focus a
+                    // moment later, and a keyboard request before that is dropped.
+                    whenWindowFocused(view) {
+                        tryFocus.requestFocus()
+                        keyboardController?.show()
+                    }
+                }
                 Box(modifier = Modifier.fillMaxSize().background(Draft.paper)) {
-                    if (fieldsPage) {
+                    if (page != Page.MAIN) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -454,7 +508,13 @@ class NINActivity : ComponentActivity() {
                                 .draftingGrid()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
                         ) {
-                            FieldsPage("05") { fieldsPage = false }
+                            val back = { page = Page.MAIN }
+                            when (page) {
+                                Page.MANUAL -> ManualPage("03", back)
+                                Page.THEMES -> ThemesPage("05", tryFocus, openKeyboard, back)
+                                Page.FIELDS -> FieldsPage("07", back)
+                                else -> CrashPage("08", back)
+                            }
                         }
                     } else Column(
                         modifier = Modifier
@@ -475,38 +535,22 @@ class NINActivity : ComponentActivity() {
                         }
 
                         Sheet("02", "Test") {
-                            var tryText by rememberSaveable { mutableStateOf("") }
-                            OutlinedTextField(
-                                value = tryText,
-                                onValueChange = { tryText = it },
-                                placeholder = { Mono("> type here_", Draft.dim, 14.sp) },
-                                textStyle = TextStyle(color = Draft.ink, fontSize = 16.sp),
-                                shape = RoundedCornerShape(0.dp),
-                                colors = TextFieldDefaults.outlinedTextFieldColors(
-                                    cursorColor = Draft.accent,
-                                    focusedBorderColor = Draft.accent,
-                                    unfocusedBorderColor = Draft.line,
-                                    containerColor = Draft.paper,
-                                ),
-                                modifier = Modifier.fillMaxWidth().focusRequester(tryFocus),
-                            )
+                            TestField(tryFocus)
                         }
 
-                        val openKeyboard = {
-                            // After a file picker closes, this window regains focus a
-                            // moment later, and a keyboard request before that is dropped.
-                            whenWindowFocused(view) {
-                                tryFocus.requestFocus()
-                                keyboardController?.show()
-                            }
-                        }
-                        BackupSheet("03", openKeyboard, closeKeyboard = { keyboardController?.hide() })
+                        ManualSheet("03") { page = Page.MANUAL }
 
-                        ExtrasSheet("04", openKeyboard)
+                        BackupSheet("04", openKeyboard, closeKeyboard = { keyboardController?.hide() })
 
-                        FieldSheet("05") { fieldsPage = true }
+                        ThemesSheet("05") { page = Page.THEMES }
 
-                        ThanksSheet("06")
+                        ExtrasSheet("06", openKeyboard)
+
+                        FieldSheet("07") { page = Page.FIELDS }
+
+                        CrashSheet("08") { page = Page.CRASHES }
+
+                        ThanksSheet("09")
                     }
                 }
             }
