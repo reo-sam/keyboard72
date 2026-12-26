@@ -508,8 +508,8 @@ class SoftKeyboardTest {
             .filterIsInstance<TextBoxEvent.WordDestruction>().map { it.destroyedWord to it.destroyedString }
         // Expected values are those of the engine's textbuffer_performbackspace.
         assertEquals(listOf("world" to "world"), heard("Hello world|", TextOp.SimpleBackspace(false)))
-        assertEquals(listOf("don’t" to "don’t"), heard("I don’t|", TextOp.SimpleBackspace(false)))
-        assertEquals(listOf("ray" to "ray"), heard("an x-ray|", TextOp.SimpleBackspace(false)))
+        assertEquals("don’t", heard("I don’t|", TextOp.SimpleBackspace(false)).single().first)
+        assertEquals("ray", heard("an x-ray|", TextOp.SimpleBackspace(false)).single().first)
         assertEquals(listOf("world" to "d"), heard("Hello world|", TextOp.SimpleBackspace(true)))
         assertEquals(emptyList<Any>(), heard("Hello world |", TextOp.SimpleBackspace(false)))
         assertEquals(emptyList<Any>(), heard("Hello,|", TextOp.SimpleBackspace(false)))

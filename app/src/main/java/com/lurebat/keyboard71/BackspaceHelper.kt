@@ -33,6 +33,9 @@ object BackspaceHelper {
     private val SENTENCE_ENDS = charArrayOf('.', ',', '!', '?', '\n')
     private val LINE_ENDS = charArrayOf('\n')
 
+    private const val LONGEST_WORD = 100
+    private val LAST_WORD = Regex("[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}\\p{M}\\p{N}]+)*$")
+
     private const val LONGEST_EMOJI = 40
     private val FLAG_LETTERS = Regex("[\\x{1F1E6}-\\x{1F1FF}]+$")
 
@@ -62,7 +65,7 @@ object BackspaceHelper {
 
     /** The word that ends at the end of [text], which a backspace takes apart; empty if there is none. */
     fun wordAtEnd(text: String): String =
-        if (text.isEmpty()) "" else text.takeLast(lastSegment(text, text.length)).takeIf { it.any(Char::isLetter) } ?: ""
+        LAST_WORD.find(text.takeLast(LONGEST_WORD))?.value?.takeIf { it.any(Char::isLetter) } ?: ""
 
     private fun wordAndSpaceAfter(text: String): Int {
         val word = text.trimEnd()
