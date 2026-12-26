@@ -258,6 +258,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   paceSteps();  // before taking the engine lock
   Entry e(env, cls);
   maybeSync(e);
+  nin::finishImport(*g_engine);
   double t0 = monotonicMs();
   e.call("step", {});
   double t1 = monotonicMs();
