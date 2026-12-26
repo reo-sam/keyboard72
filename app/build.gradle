@@ -40,8 +40,8 @@ android {
         buildConfigField 'String', 'APP_NAME', "\"${appLabel}\""
         minSdkVersion 24
         targetSdkVersion 33
-        versionCode 705
-        versionName "72.0.5"
+        versionCode 706
+        versionName "72.0.6"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -78,6 +78,12 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   [Nintype Manual](https://www.reddit.com/r/nintype/comments/2wvmsj/manual_the_nintype_manual/) by Secretss and
   others on r/nintype, and only what this engine does is in it
 
+### 72.0.6
+
+- Weekly copy of the learned words: choose a folder once on the launch page, and once a week, while the keyboard is
+  open and nobody types, the words export is written there. A new copy is read back before the oldest beyond the
+  newest four is removed. Import takes the files like any words export
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

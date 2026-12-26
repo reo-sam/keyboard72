@@ -243,6 +243,12 @@ Password and PIN fields are private: nothing in them is learned or suggested. In
 ## Back up
 In this app, Backup and restore. Export Settings, Shortcuts and Words, one file each. Do this now and then, and before every update.
 
+## Weekly copy of your words
+In this app, Backup and restore, tap "Choose a folder" once. The first copy is made at once, then one a week, while the keyboard is open and you are not typing. The newest four stay, older ones are removed. Android does not allow the Download folder itself, so make a folder inside it or in Documents. The files hold words you have typed, such as names, so do not pick a shared folder.
+
+## Bring back a weekly copy
+Tap Import and pick a file whose name starts with "words-weekly", then USE DATA and START IMPORTATION in the keyboard. Its words are added, and words the keyboard learned since stay.
+
 ## Restore
 Choose the kind, tap Import and pick the file. The keyboard then asks: USE DATA brings it in, CANCEL changes nothing. Backups from the first Nintype and from Keyboard 71 work too.
 

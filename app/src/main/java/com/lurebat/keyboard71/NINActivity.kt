@@ -217,7 +217,7 @@ private fun Header() {
 internal fun exportName(content: String) =
     "${BuildConfig.APP_NAME.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$content-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.txt"
 
-private const val KEYBOARD_HINT = "The keyboard did not open. Make ${BuildConfig.APP_NAME} the current keyboard, then try again."
+internal const val KEYBOARD_HINT = "The keyboard did not open. Make ${BuildConfig.APP_NAME} the current keyboard, then try again."
 
 private fun whenWindowFocused(view: View, action: () -> Unit) {
     if (view.hasWindowFocus()) return action()
@@ -373,6 +373,8 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             Spacer(Modifier.height(10.dp))
             Mono("> $it", Draft.ink, 12.sp, 0.3.sp)
         }
+        Spacer(Modifier.height(18.dp))
+        WeeklyCopyPart(openKeyboard, closeKeyboard)
     }
 }
 
@@ -430,6 +432,7 @@ class NINActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashReport.install(this)
+        WeeklyCopy.load(this)
         window.statusBarColor = 0xFF0C0F13.toInt()
         window.navigationBarColor = 0xFF0C0F13.toInt()
 

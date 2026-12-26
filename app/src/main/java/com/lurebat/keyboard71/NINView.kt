@@ -376,7 +376,13 @@ class NINView(context: Context) : EXSurfaceView(context) {
         private const val IDLE_AFTER_MS = 2000L
         @Volatile private var engineFrozen = false
         private val wakeRequested = AtomicBoolean(false)
-        private var frozenSinceMs = 0L  // GL thread; 0 when not frozen or just woken
+        @Volatile private var frozenSinceMs = 0L  // set on the GL thread; 0 when not frozen or just woken
+
+        /** Whether the engine has waited this long for a touch or an editor event, with nothing moving. */
+        fun idleFor(ms: Long): Boolean {
+            val since = frozenSinceMs
+            return engineFrozen && since != 0L && SystemClock.uptimeMillis() - since >= ms
+        }
 
         // Work that must run on this thread with the engine initialized, i.e. while
         // the keyboard is shown (backups from the launch page; see Backups.kt).

@@ -82,7 +82,10 @@ class SoftKeyboard : InputMethodService() {
         // Field behavior from the launch page, kept current while the keyboard runs.
         FieldRules.current = runBlocking { FieldRules.flow(this@SoftKeyboard).first() }
         rulesScope.launch { FieldRules.flow(this@SoftKeyboard).collect { FieldRules.current = it } }
+        WeeklyCopy.load(this)
     }
+
+    private val weeklyCopy by lazy { WeeklyCopy.Watch(this) }
 
     private val rulesScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -90,6 +93,7 @@ class SoftKeyboard : InputMethodService() {
         super.onFinishInputView(finishingInput)
         NINView.checkTouches(hiding = true)
         CrashReport.setPlace(this, null)
+        weeklyCopy.stop()
     }
 
     override fun onDestroy() {
@@ -179,6 +183,7 @@ class SoftKeyboard : InputMethodService() {
 
         mainHandler.removeCallbacks(surfaceCheck)
         mainHandler.postDelayed(surfaceCheck, SURFACE_CHECK_DELAY_MS)
+        weeklyCopy.start()
     }
 
     // Showing the keyboard again shortly after hiding it (seen on recent Android versions) can
