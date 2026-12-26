@@ -99,6 +99,9 @@ Tap the word out letter by letter in slide mode, then tap space. From then on yo
 ## A word always gets the wrong capitals
 Type the word, then hold shift. Choose CAPS, First or lower.
 
+## It learns from what you type
+Words you use climb by themselves, rare ones quickly, so your own words come out right more often after a few uses. A word you delete or correct soon after does not count. Deleting a wrong word and typing the right one also teaches the keyboard which you meant. Boxes set to Private teach it nothing, nor do letters tapped in Peckmode.
+
 ## A word comes up too often, or too rarely
 Type the word, then hold shift. Thumb down makes it less likely, thumb up more likely.
 
@@ -308,7 +311,7 @@ Haptics and Input fields stay through an update, but no export holds them. After
 In this app, Backup and restore. Export Settings, Shortcuts and Words, one file each. Do this now and then, and before every update.
 
 ## Weekly copy of your words
-In this app, Backup and restore, tap "Choose a folder" once. The first copy is made at once, then one a week, while the keyboard is open and you are not typing. The newest four stay, older ones are removed. Android does not allow the Download folder itself, so make a folder inside it or in Documents. The files hold words you have typed, such as names, so do not pick a shared folder.
+In this app, Backup and restore, tap "Choose a folder" once. The first copy is made at once, then one a week, while the keyboard is open and you are not typing. The newest four stay, older ones are removed. Android does not allow the Download folder itself, so make a folder inside it or in Documents. The files hold words you have typed, such as names, and which words you corrected after which, so do not pick a shared folder.
 
 ## Bring back a weekly copy
 Tap Import and pick a file whose name starts with "words-weekly", then USE DATA and START IMPORTATION in the keyboard. Its words are added, and words the keyboard learned since stay.

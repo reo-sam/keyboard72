@@ -107,6 +107,18 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - One theme as before, or one for Android's light mode and one for dark mode
 - Nothing looks different until something is chosen
 
+### Next version
+
+- The keyboard learns from use. Until now only corrections changed how likely a word is; a word you simply use now
+  climbs too, a rare one quickly, an everyday one hardly. In simulated typing, after about 10,000 words by one writer,
+  about 30% fewer words of that writer's later text came out wrong, and other text was guessed as well as before.
+  Fields set to Private teach nothing, and a word you delete or correct soon after does not count
+- Deleting a word and typing another teaches the keyboard again which of the two you meant. That had been lost since
+  Keyboard 71
+- The words export and the weekly copy hold the learned word pairs as well. Older files import as before
+- Fixed: the keyboard closed after about 950 swiped words without a restart, because the emulator never used the
+  addresses of closed files again
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

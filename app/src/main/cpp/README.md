@@ -58,6 +58,14 @@ Android's record of a crash (`ApplicationExitInfo`) can't see into the emulator,
 
 `backup.cpp` serves the launch page's export and import buttons. It calls the engine's own exporters (`Moopad::getSettingsExport`, `getWordExport`, `getReadableWordExport`, `SpaceCompleter::getShortcutsExport`) and hands file text to `ImportationModule::importText`, the path behind the engine's "import from clipboard". It also patches the two import prompts to open at a real point rather than `RoenGL::pagemid()`, whose page size is never set on Android.
 
+The engine's exports leave out the pairs of words it has learned (`appdata/emkeycache`). `backup.cpp` adds them after the engine's own text, under a header the engine skips, so older versions read the file too. On import it takes them off, and merges them once the user has accepted the engine's prompt: the larger count of the two, so that importing twice changes nothing.
+
+### Learning from use
+
+The engine changes a word's rating only on corrections: about 0.025 up for the word that was meant and down for the other, with one count for and one against the pairs they make with the word before. `word_use.cpp` hooks the function that every finished word passes through. Once three more words are typed or 20 seconds have passed, and unless the word was destroyed meanwhile (`Moopad::onWordDestruction`), its rating rises as if its share of all words had grown by 1 in 30,000. The word list gives each share its rating, so a rare word goes from 0.64 to 0.73 with the first use and to 0.80 after five, and "the" stays put. At 1 in 10,000 ordinary text began to suffer. Counting pairs in the same way made no difference. The engine's option for adjusting word scores by itself turns this off as well.
+
+`TextSyncController.performBackspacing` reports the word that backspace takes, as the engine's own backspace rules did before the app replaced them. Without that report a deleted and retyped word taught nothing.
+
 `field_types.cpp` keeps the board each field gets in the field rules' hands. The engine, written for iOS, switched to URL peck mode by itself whenever the enter key was go, Google, search or Yahoo; one instruction in `Moopad::updateAndMonitorIOSKeyboardTypeChange` now leaves that to the keyboard type the rules send.
 
 ### Themes
