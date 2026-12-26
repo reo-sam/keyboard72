@@ -224,7 +224,22 @@ In the full list, slide left on an option to read its explanation.
 Gear, then RESIZE. Drag the arrows, then tap "exit".
 
 ## Themes
-Gear, then THEMES. Pick one, or tap the pencil to change its colors, style and effects. "Manage" there saves a theme of your own.
+In this app, tap "Choose a theme" under Themes. The keyboard stays open and shows each choice at once. Pick a ready-made theme. Then, if you like, change its background color, its letters, or how strongly the key shapes show.
+
+## Save a theme of your own
+In this app, on the Themes page, type a name under "Save this theme" and tap Save. It is then under Your themes, where one tap brings it back. Save it again under the same name to change it. If you pick another theme before saving, "Bring them back" returns your changes.
+
+## A see-through keyboard
+In this app, on the Themes page, slide Background to the left. The background and the key shapes fade, down to 30% solid, and the letters stay solid. What shows behind them is up to the app you are in. Most apps move up above the keyboard, so you see their plain background color, or a chat's wallpaper, and not their text. If letters get hard to read over a light app, choose darker letters or a more solid background.
+
+## Another theme for dark mode
+In this app, on the Themes page, tap "Light and dark". The keyboard then changes along with Android's dark mode. Choose one theme for light mode and one for dark mode.
+
+## Keep your themes safe
+In this app, on the Themes page, tap Export under "All your themes in a file". Import brings them back. The Settings export under Backup and restore does not hold them.
+
+## The keyboard's own theme editor
+Gear, then THEMES, then the pencil. It has many more options, such as fonts and effects. To save there, tap "manage", then "unnamed theme", type a name and tap "set!". Then open "manage" again and tap "Save as" with your name. Later, find it under "view saved themes", where holding it deletes it. To have it in this app too, open the Themes page here and save it under a name.
 
 ## Move or change keys
 Gear, then KEYS. Tap a round button to change that key. The red cross closes it.
@@ -242,6 +257,7 @@ The page with OPEN MANUAL opens from the {app} icon and holds what the keyboard'
 Setup: both lines should say OK. If not, tap the button beside them.
 Test: a box to try the keyboard in.
 Backup and restore: see "Looking after it".
+Themes: see "Make it yours".
 Extras and Input fields: see below.
 Crash report: see "It closed or froze".
 
@@ -284,7 +300,7 @@ For boxes where the app asks keyboards not to learn, as private browser tabs do.
 At the bottom of Input fields. It puts all these lines back as they came and touches nothing else. Lines you changed are orange.
 
 ## Not in the backups
-Haptics and Input fields stay through an update, but no export holds them. After a new install, set them again.
+Haptics and Input fields stay through an update, but no export holds them. After a new install, set them again. Themes you saved have a file of their own: see "Keep your themes safe".
 
 # Looking after it
 

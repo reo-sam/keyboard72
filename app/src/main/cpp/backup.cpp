@@ -25,11 +25,6 @@ namespace {
 constexpr uint32_t kImportationModule = 0x8b60;
 constexpr uint32_t kSpaceCompleter = 0x24028;
 
-uint32_t moopad(Guest& g) {
-  uint32_t global = g.symbol("_ZN5Emkey13_globalmoopadE");
-  return global ? g.r32(global) : 0;
-}
-
 // Placement of the import prompts. promptOpenAccessImportation and
 // promptReadableAccessImportation open their SlideMenu at (-1000, -1000), which
 // SlideMenuEnv::activate replaces with RoenGL::pagemid(); that page size is

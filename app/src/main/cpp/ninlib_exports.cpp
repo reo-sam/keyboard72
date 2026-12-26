@@ -26,7 +26,9 @@
 #include "crash_note.h"
 #include "engine.h"
 #include "log.h"
+#include "see_through.h"
 #include "startup_profile.h"
+#include "themes.h"
 #include "word_use.h"
 
 namespace {
@@ -228,6 +230,18 @@ void maybeSync(Entry& e) {
   e.call("syncTiming", {uint32_t(ms), uint32_t(ms >> 32)});
 }
 
+std::string bytesOf(JNIEnv* env, jbyteArray array) {
+  std::string bytes(size_t(env->GetArrayLength(array)), '\0');
+  env->GetByteArrayRegion(array, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  return bytes;
+}
+
+jbyteArray byteArray(JNIEnv* env, const std::string& bytes) {
+  jbyteArray out = env->NewByteArray(jsize(bytes.size()));
+  env->SetByteArrayRegion(out, 0, jsize(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+  return out;
+}
+
 }  // namespace
 
 extern "C" {
@@ -394,6 +408,47 @@ JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupImport(JNIEnv* env, jclas
   std::string bytes(size_t(env->GetArrayLength(text)), '\0');
   env->GetByteArrayRegion(text, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
   return nin::importBackup(*g_engine, bytes);
+}
+
+// Themes (not part of the original API); see themes.h. Slot: 0 dark, 1 light.
+// All on the GL thread.
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_writeTheme(JNIEnv* env, jclass cls, jint slot, jbyteArray text) {
+  Entry e(env, cls);
+  return nin::writeTheme(*g_engine, nin::ThemeSlot(slot), bytesOf(env, text));
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_readTheme(JNIEnv* env, jclass cls, jint slot) {
+  Entry e(env, cls);
+  std::string text;
+  return nin::readTheme(*g_engine, nin::ThemeSlot(slot), text) ? byteArray(env, text) : nullptr;
+}
+
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setAppearance(JNIEnv* env, jclass cls, jint slot) {
+  Entry e(env, cls);
+  nin::setAppearance(*g_engine, nin::ThemeSlot(slot));
+}
+
+JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_shownTheme(JNIEnv* env, jclass cls) {
+  Entry e(env, cls);
+  return nin::shownTheme(*g_engine);
+}
+
+// Changes some properties of a theme and hands it back, null if the engine
+// doesn't take them; themeSpec lists them.
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_editTheme(JNIEnv* env, jclass cls, jbyteArray text, jbyteArray spec) {
+  Entry e(env, cls);
+  const std::string edited = nin::editTheme(*g_engine, bytesOf(env, text), bytesOf(env, spec));
+  return edited.empty() ? nullptr : byteArray(env, edited);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_jormy_nin_NINLib_themeSpec(JNIEnv* env, jclass cls, jbyteArray text) {
+  Entry e(env, cls);
+  return byteArray(env, nin::themeSpec(*g_engine, bytesOf(env, text)));
+}
+
+// Any thread; no engine needed.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setBackgroundOpacity(JNIEnv*, jclass, jfloat opacity) {
+  nin::setBackgroundOpacity(opacity);
 }
 
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_memTestStep(JNIEnv* env, jclass cls) {

@@ -424,6 +424,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
             val metrics = globalView.resources.displayMetrics
             engineContext = ContextFactory.eglContext
             init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
+            Themes.show(Themes.slot(globalView.context))  // a fresh engine is back at the dark one
         }
 
         // The EGL context the engine's GL objects live in (GL thread); null until

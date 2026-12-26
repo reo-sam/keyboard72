@@ -98,6 +98,15 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The manual explains the launch page: every kind of input field, its three choices, Incognito, Reset defaults, Extras
   and the crash report
 
+### Next
+
+- Themes on the launch page: pick one of the engine's 27, change its background color, letters and key shapes, save
+  it under a name and pick it again later, or keep all of them in a file. The keyboard shows every choice at once. A
+  theme made in the engine's own editor shows up there too, and is saved before another one takes its place
+- The background can be see-through, down to 30% solid, with the letters solid
+- One theme as before, or one for Android's light mode and one for dark mode
+- Nothing looks different until something is chosen
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

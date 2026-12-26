@@ -42,11 +42,6 @@ double seconds() {
   return double(t.tv_sec) + double(t.tv_nsec) / 1e9;
 }
 
-uint32_t moopad(Guest& g) {
-  const uint32_t global = g.symbol("_ZN5Emkey13_globalmoopadE");
-  return global ? g.r32(global) : 0;
-}
-
 std::string lower(std::string s) {
   for (char& c : s)
     if (c >= 'A' && c <= 'Z') c = char(c + 32);
@@ -115,9 +110,9 @@ uint32_t bitsOf(float f) {
 void count(Engine& e, uint32_t m, const std::string& used) {
   Guest& g = e.guest();
   const uint32_t lang = m + kLangEnv;
-  const uint32_t found = g.malloc(20), word = found + 16;  // a TWRet and a string
+  const GuestString text(g, used);
+  const uint32_t word = text.address(), found = g.malloc(16);  // a TWRet
   std::memset(g.host(found), 0, 16);
-  g.w32(word, makeString(g, used));
   e.callExport("_ZN5Emkey7LangEnv16maybeGetTrieWordERKSs", {found, lang, word});
   if (e.callExport("_ZNK5Emkey5TWRetcvbEv", {found}) & 0xff) {
     const uint32_t code = uint32_t(e.callExport("_ZN5Emkey7LangEnv15focusedLangCodeEv", {lang}));
@@ -129,7 +124,6 @@ void count(Engine& e, uint32_t m, const std::string& used) {
     if (!locked && rating > .1f && raised - rating > kLeastChange)
       e.callExport("_ZN5Emkey7LangEnv12setWordScoreERKSsfNS_8LangCodeE", {lang, word, bitsOf(raised), code});
   }
-  releaseString(g, g.r32(word));
   g.free(found);
 }
 
