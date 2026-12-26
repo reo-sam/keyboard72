@@ -60,6 +60,10 @@ object BackspaceHelper {
         return if (text.substring(text.length - length).isBlank()) codePoints(text, 1) else length
     }
 
+    /** The word that ends at the end of [text], which a backspace takes apart; empty if there is none. */
+    fun wordAtEnd(text: String): String =
+        if (text.isEmpty()) "" else text.takeLast(lastSegment(text, text.length)).takeIf { it.any(Char::isLetter) } ?: ""
+
     private fun wordAndSpaceAfter(text: String): Int {
         val word = text.trimEnd()
         return text.length - word.length + if (word.isEmpty()) 0 else lastSegment(word, word.length)

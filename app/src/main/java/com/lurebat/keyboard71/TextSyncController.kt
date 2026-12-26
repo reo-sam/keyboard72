@@ -351,6 +351,12 @@ class TextSyncController {
             } else if (count > 0) {
                 ic.deleteSurroundingText(count, 0)
                 placeCursor(maxOf(0, selectionStart - count))
+                if (mode == null) {
+                    // What the engine's own backspace rules reported. It learns from this that the
+                    // word was wrong, and which one was meant from the word typed in its place.
+                    val word = BackspaceHelper.wordAtEnd(before)
+                    if (word.isNotEmpty()) dispatchEvent(TextBoxEvent.WordDestruction(word, before.takeLast(count)))
+                }
             }
         }
         signalCursorCandidacyResult(ic, mode ?: "setselle", dispatchEvent)

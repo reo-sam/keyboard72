@@ -503,6 +503,22 @@ class SoftKeyboardTest {
     }
 
     @Test
+    fun testEngineHearsWhichWordBackspaceTook() {
+        fun heard(text: String, op: TextOp) = Field(text).send(op).events
+            .filterIsInstance<TextBoxEvent.WordDestruction>().map { it.destroyedWord to it.destroyedString }
+        // Expected values are those of the engine's textbuffer_performbackspace.
+        assertEquals(listOf("world" to "world"), heard("Hello world|", TextOp.SimpleBackspace(false)))
+        assertEquals(listOf("don’t" to "don’t"), heard("I don’t|", TextOp.SimpleBackspace(false)))
+        assertEquals(listOf("ray" to "ray"), heard("an x-ray|", TextOp.SimpleBackspace(false)))
+        assertEquals(listOf("world" to "d"), heard("Hello world|", TextOp.SimpleBackspace(true)))
+        assertEquals(emptyList<Any>(), heard("Hello world |", TextOp.SimpleBackspace(false)))
+        assertEquals(emptyList<Any>(), heard("Hello,|", TextOp.SimpleBackspace(false)))
+        // First the word, then the text without it.
+        val events = Field("Hello world|").send(TextOp.SimpleBackspace(false)).events
+        assertTrue(events[events.size - 2] is TextBoxEvent.WordDestruction && events.last() is TextBoxEvent.Selection)
+    }
+
+    @Test
     fun testSpacebarSlideMovesCursorAndTellsEngine() {
         val field = Field("wave 👋 hi|").send(setSel(-2, -2))
         assertEquals("wave 👋 |hi", field.toString())
