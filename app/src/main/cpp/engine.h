@@ -80,7 +80,7 @@ class Engine {
   Engine(JavaHost* java, Platform platform);
   ~Engine();
   // Load and link the original library, then run its static constructors.
-  void boot(const std::vector<uint8_t>& image);
+  void boot(std::unique_ptr<EngineImage> image);
   // Call an exported JNI function of the original library by name.
   uint64_t callExport(const std::string& name, const std::vector<uint32_t>& words);
   // Releases what the bridges hold outside guest memory (host files, GL

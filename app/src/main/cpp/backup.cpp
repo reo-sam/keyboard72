@@ -171,7 +171,7 @@ void mergePairs(Engine& e, uint32_t m, std::vector<Pair>& pairs) {
 
 }  // namespace
 
-bool installBackupPrompts(Guest& g, const std::vector<uint8_t>& image) {
+bool installBackupPrompts(Guest& g, const EngineImage& image) {
   if (!installEnginePatches(g, image, kPromptPatches, 4, "import prompt placement")) return false;
   NIN_LOGI("import prompt placement: prompts open on the keyboard");
   return true;

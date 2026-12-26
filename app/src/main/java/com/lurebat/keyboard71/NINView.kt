@@ -377,6 +377,8 @@ class NINView(context: Context) : EXSurfaceView(context) {
         @Volatile private var engineFrozen = false
         private val wakeRequested = AtomicBoolean(false)
         @Volatile private var frozenSinceMs = 0L  // set on the GL thread; 0 when not frozen or just woken
+        private const val TRIM_AFTER_MS = 5000L
+        private var trimmed = false  // in this rest (GL thread)
 
         /** Whether the engine has waited this long for a touch or an editor event, with nothing moving. */
         fun idleFor(ms: Long): Boolean {
@@ -492,7 +494,14 @@ class NINView(context: Context) : EXSurfaceView(context) {
         private fun restWhileFrozen() {
             if (engineFrozen && !wakeRequested.get()) {
                 val now = SystemClock.uptimeMillis()
-                if (frozenSinceMs == 0L) frozenSinceMs = now
+                if (frozenSinceMs == 0L) {
+                    frozenSinceMs = now
+                    trimmed = false
+                }
+                if (!trimmed && now - frozenSinceMs >= TRIM_AFTER_MS) {
+                    trimmed = true
+                    NINLib.trimMemory()
+                }
                 rest(if (now - frozenSinceMs < IDLE_AFTER_MS) FROZEN_STEP_MS else IDLE_STEP_MS, wakeRequested::get)
             } else {
                 frozenSinceMs = 0L

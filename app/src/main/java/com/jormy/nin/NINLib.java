@@ -56,6 +56,9 @@ public class NINLib {
     // keyboard is shown (background thread). `profile` is the file that lists it.
     public static native void preload(String profile);
 
+    // Keyboard 72: gives unused memory back; for when the keyboard rests or is hidden (any thread).
+    public static native void trimMemory();
+
     // Keyboard 72: shuts the engine down; the next call boots a fresh one (GL thread).
     public static native boolean restartEngine();
 

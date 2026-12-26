@@ -35,14 +35,18 @@ class CpuHost {
   // Execution failed (invalid memory access, unsupported instruction...).
   virtual void onFault(const std::string& what) = 0;
   virtual std::string describe(uint32_t address) const = 0;
+  // Whether there is guest memory at `address`; asked once per page, before its first use.
+  virtual bool provide(uint32_t address) = 0;
+  // The code at `address` is about to be translated.
+  virtual void provideCode(uint32_t address) = 0;
+  // Whether what is there never changes.
+  virtual bool constant(uint32_t address) const = 0;
 };
 
 class Cpu {
  public:
   virtual ~Cpu() = default;
   virtual const char* name() const = 0;
-  // Make guest [g, g+size) accessible; host memory at base+g is already RW.
-  virtual void mapRegion(uint32_t g, uint32_t size) = 0;
   virtual uint32_t reg(int r) = 0;
   virtual void setReg(int r, uint32_t v) = 0;
   virtual uint64_t dreg(int n) = 0;  // VFP D0-D31

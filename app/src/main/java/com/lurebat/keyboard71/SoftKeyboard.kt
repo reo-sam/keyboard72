@@ -96,11 +96,17 @@ class SoftKeyboard : InputMethodService() {
         NINView.checkTouches(hiding = true)
         CrashReport.setPlace(this, null)
         weeklyCopy.stop()
+        mainHandler.removeCallbacks(trimHidden)
+        mainHandler.postDelayed(trimHidden, TRIM_HIDDEN_MS)
     }
+
+    // A hidden keyboard takes no steps, so it doesn't get to NINView's own trimming.
+    private val trimHidden = Runnable { Thread({ NINLib.trimMemory() }, "nin-trim").start() }
 
     override fun onDestroy() {
         rulesScope.cancel()
         mainHandler.removeCallbacks(surfaceCheck)
+        mainHandler.removeCallbacks(trimHidden)
         unregisterReceiver(screenReceiver)
         super.onDestroy()
     }
@@ -159,6 +165,7 @@ class SoftKeyboard : InputMethodService() {
 
     override fun onStartInputView(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInputView(attribute, restarting)
+        mainHandler.removeCallbacks(trimHidden)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !restarting) inlineStrip.clear()
         bootScreen?.watch()
         CrashReport.setPlace(this, attribute.packageName)
@@ -347,6 +354,7 @@ class SoftKeyboard : InputMethodService() {
 
         private const val SURFACE_CHECK_DELAY_MS = 150L
         private const val MAX_SURFACE_RECOVERIES = 2
+        private const val TRIM_HIDDEN_MS = 3000L
 
         var keyboard: SoftKeyboard? = null
         var ninView: NINView? = null

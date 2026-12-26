@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "cpu.h"
+#include "engine_image.h"
 
 namespace nin {
 
@@ -97,16 +98,30 @@ class Guest : public CpuHost {
   std::string str(uint32_t g) const { return g ? std::string(cstr(g)) : std::string(); }
   std::string stdstring(uint32_t obj) const;  // GNU COW std::string object
 
+  // Most of the engine's file is code that never runs here, and tables only the
+  // loader reads. That part comes into memory where it is used: true if something is
+  // (now) at this address. Host code that reads or patches the engine's code calls
+  // this first.
+  bool provide(uint32_t address) override;
+  // The same for all of the function at `address`, before it is translated: with the
+  // tables between its instructions, translated code never finds a page missing.
+  void provideCode(uint32_t address) override;
+
   // Guest heap (guest-native allocator from native/fastlibc.c).
   uint32_t malloc(uint32_t n);
   uint32_t heapUsed() const { return r32(kHeapState) - kHeap; }  // bytes below the allocator's top
   void free(uint32_t p);
+  // Gives the pages inside large free blocks back to the system. They come back
+  // zeroed when the block is used again. Returns the bytes looked at.
+  size_t trimHeap();
   uint32_t allocCString(const std::string& s);
   uint32_t allocBytes(const void* data, uint32_t n);
 
   // --- loading -----------------------------------------------------------
   // `redirectable`: functions of the image that redirect() may be used on.
-  void loadElf(const std::vector<uint8_t>& image, const std::vector<std::string>& redirectable = {});
+  void loadElf(std::unique_ptr<EngineImage> image, const std::vector<std::string>& redirectable = {});
+  EngineImage& image() { return *image_; }
+  std::pair<uint32_t, uint32_t> section(const std::string& name) const;  // {0, 0} if there is none
   // Sends calls to one of the image's exported functions to `target` instead. Its
   // own code calls those through its import table, so all of them are caught.
   void redirect(const std::string& symbol, uint32_t target);
@@ -122,7 +137,7 @@ class Guest : public CpuHost {
   uint32_t importData(const std::string& name) const;
   void setThunk(const std::string& import, Thunk t);
   void routeToNative(const std::string& import, uint32_t guest_addr);
-  std::pair<uint32_t, uint32_t> exidx() const { return {exidx_start_, exidx_count_}; }
+  std::pair<uint32_t, uint32_t> exidx();  // for the engine's own unwinder
   uint32_t imageEnd() const { return imageEnd_; }
 
   // --- execution ---------------------------------------------------------
@@ -158,6 +173,7 @@ class Guest : public CpuHost {
   void onTrap(uint32_t number) override;
   void onFault(const std::string& what) override;
   std::string describe(uint32_t address) const override { return symbolize(address); }
+  bool constant(uint32_t address) const override { return address >= text_.first && address < text_.second; }
 
   uint32_t importCalls = 0;
   // Whether the loaded image is the known original engine (engine_patch.cpp); -1 until checked.
@@ -168,22 +184,33 @@ class Guest : public CpuHost {
   void installKuser();
   std::string logGuestBacktrace();
   void writeTrap(uint32_t address, uint32_t number);
-  struct SymbolRange { uint32_t begin, end; std::string name; };
-  const SymbolRange* findSymbol(uint32_t addr) const;
+  struct Section { uint32_t begin, end; std::string name; bool code; };
+  struct FoundSymbol { uint32_t begin = 0, end = 0; std::string name; };
+  FoundSymbol findSymbol(uint32_t addr) const;
+  std::string imageString(uint32_t offset) const;
+  void provideRange(uint32_t begin, uint32_t end);
+  uint32_t code32(uint32_t address);
 
   uint8_t* base_ = nullptr;
   std::unique_ptr<Cpu> cpu_;
   std::map<std::string, ImportInfo> imports_;
   std::vector<std::string> stubNames_;  // index (address - kStubs)/8
   std::vector<Thunk> stubThunks_;
-  std::map<std::string, uint32_t> defined_;           // mangled name -> address
   std::map<uint32_t, std::vector<uint32_t>> redirectSites_;  // function address -> relocated words
-  std::vector<SymbolRange> sorted_;  // ELF FUNC/IFUNC extents, including aliases
-  std::vector<uint32_t> symbolMaxEnd_;  // prefix max, for overlapping extents
-  std::vector<SymbolRange> codeRegions_;
-  std::vector<uint32_t> unwindStarts_;
-  uint32_t pltBegin_ = 0, pltEnd_ = 0;
-  std::vector<std::string> pltNames_;
+  std::vector<std::pair<uint32_t, uint32_t>> regions_;  // mapped guest memory, but for the next
+  std::unique_ptr<EngineImage> image_;
+  uint32_t lazyEnd_ = kImageBase;        // [kImageBase, here) is provided piece by piece
+  std::vector<bool> provided_;           // by host page
+  uint32_t hostPage_;
+  std::vector<Section> sections_;
+  std::pair<uint32_t, uint32_t> text_{0, 0};
+  std::pair<uint32_t, uint32_t> function_{0, 0};  // provided last
+  std::vector<uint32_t> functions_;      // where each starts, from the unwind table
+  // The engine's own symbol table answers symbol(); these are its places in the file.
+  uint32_t symtab_ = 0, strtab_ = 0, hash_ = 0, buckets_ = 0, symbolCount_ = 0;
+  uint32_t jmprel_ = 0, pltCount_ = 0;
+  std::map<uint32_t, uint32_t> resolved_;  // symbol number -> address, for indirect functions
+  mutable std::unordered_map<std::string, uint32_t> symbolCache_;
   std::vector<uint32_t> initArray_;
   uint32_t exidx_start_ = 0, exidx_count_ = 0;
   uint32_t imageEnd_ = 0;

@@ -1,5 +1,5 @@
 // The 15 com.jormy.nin.NINLib natives, implemented by running the original
-// 32-bit engine (asset nintype/libgl2jni-armeabi.so) under emulation.
+// 32-bit engine (asset nintype/libgl2jni-armeabi.nin) under emulation.
 //
 // Boot is lazy and happens on the first call that needs the engine; syncTiming
 // only records its argument (it arrives on the main thread before the GL
@@ -33,7 +33,7 @@
 
 namespace {
 
-constexpr const char* kEngineAsset = "nintype/libgl2jni-armeabi.so";
+constexpr const char* kEngineAsset = "nintype/libgl2jni-armeabi.nin";  // see engine_image.h
 
 std::mutex g_bootLock;
 // Never destroyed when the process exits: dynarmic's own statics may be gone by then.
@@ -52,23 +52,28 @@ double monotonicMs() {
   return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
 }
 
-std::vector<uint8_t> readEngineImage(JNIEnv* env) {
-  jclass utils = env->FindClass("com/jormy/nin/Utils");
-  jmethodID get = env->GetStaticMethodID(utils, "assetManager", "()Landroid/content/res/AssetManager;");
-  jobject jmgr = env->CallStaticObjectMethod(utils, get);
-  AAssetManager* mgr = AAssetManager_fromJava(env, jmgr);
+std::unique_ptr<nin::EngineImage> openEngineImage(JNIEnv* env) {
+  // The asset stays open while the engine runs, and so does its manager.
+  static jobject manager = nullptr;
+  if (!manager) {
+    jclass utils = env->FindClass("com/jormy/nin/Utils");
+    jmethodID get = env->GetStaticMethodID(utils, "assetManager", "()Landroid/content/res/AssetManager;");
+    jobject local = env->CallStaticObjectMethod(utils, get);
+    manager = env->NewGlobalRef(local);
+    env->DeleteLocalRef(local);
+    env->DeleteLocalRef(utils);
+  }
+  AAssetManager* mgr = AAssetManager_fromJava(env, manager);
   AAsset* asset = mgr ? AAssetManager_open(mgr, kEngineAsset, AASSET_MODE_BUFFER) : nullptr;
   if (!asset) {
     NIN_LOGE("engine asset %s missing from the APK", kEngineAsset);
     nin::writeCrashNote("the engine is missing from the app\n");
     std::abort();
   }
+  // Stored uncompressed in the APK, so this maps the file.
   auto* data = static_cast<const uint8_t*>(AAsset_getBuffer(asset));
-  std::vector<uint8_t> image(data, data + AAsset_getLength(asset));
-  AAsset_close(asset);
-  env->DeleteLocalRef(jmgr);
-  env->DeleteLocalRef(utils);
-  return image;
+  const size_t size = data ? size_t(AAsset_getLength(asset)) : 0;
+  return std::make_unique<nin::EngineImage>(data, size, !AAsset_isAllocated(asset), [asset] { AAsset_close(asset); });
 }
 
 // Start-up progress for the keyboard's boot screen (NINLib.engineStage), read
@@ -112,12 +117,11 @@ void boot(JNIEnv* env) {  // with g_bootLock
   g_java->setEnv(env);
   std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
   int64_t t0 = nowMillis();
-  std::vector<uint8_t> image = readEngineImage(env);
-  NIN_LOGI("engine image read in %lld ms", (long long)(nowMillis() - t0));
+  std::unique_ptr<nin::EngineImage> image = openEngineImage(env);
   char size[48];
-  std::snprintf(size, sizeof size, "read libgl2jni.so, %.1f MB (armeabi)", image.size() / 1048576.0);
+  std::snprintf(size, sizeof size, "read libgl2jni.so, %.1f MB (armeabi)", image->size() / 1048576.0);
   nin::bootLog(nin::BootLine::Info, size);
-  g_engine->boot(image);
+  g_engine->boot(std::move(image));
   g_java->endCall();
   g_stage = kBooted;
   NIN_LOGI("engine booted in %lld ms", (long long)(nowMillis() - t0));
@@ -283,6 +287,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   if (g_stage == kDrawing && ++g_stepsDrawn >= 2) {
     g_stage = kReady;
     nin::bootLogEnd();
+    g_engine->guest().image().startDone();
     saveProfile();
   }
   g_stats.frame(t1, t1 - t0);
@@ -322,8 +327,20 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_preload(JNIEnv* env, jclass, js
     const size_t n = std::min(kBatch, blocks.size() - done);
     g_engine->guest().precompile(blocks.data() + done, n);
     done += n;
+    if (done == blocks.size()) g_engine->guest().image().startDone();
   }
   NIN_LOGI("preload: translated %zu of %zu blocks in %.0f ms", done, blocks.size(), monotonicMs() - t0);
+}
+
+// Gives memory back that the engine freed or won't need soon (not part of the
+// original API). For when the keyboard rests or is hidden: the engine waits
+// meanwhile, about a millisecond.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_trimMemory(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> lock(g_bootLock);
+  if (!g_engine) return;
+  std::lock_guard<std::recursive_mutex> engine(g_engine->lock());
+  g_engine->guest().trimHeap();
+  g_engine->guest().image().trim();
 }
 
 // Restart from the launch page (not part of the original API): shuts the

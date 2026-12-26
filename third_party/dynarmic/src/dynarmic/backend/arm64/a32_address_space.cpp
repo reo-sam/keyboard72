@@ -185,7 +185,15 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
 }
 
 void A32AddressSpace::InvalidateCacheRanges(const boost::icl::interval_set<u32>& ranges) {
-    InvalidateBasicBlocks(block_ranges.InvalidateRanges(ranges));
+    // Rare: only when the guest's code changes.
+    tsl::robin_set<IR::LocationDescriptor> erase_locations;
+    for (const auto& block : blocks) {
+        const u32 begin = A32::LocationDescriptor{block.location}.PC();
+        if (boost::icl::intersects(ranges, boost::icl::discrete_interval<u32>::closed(begin, block.guest_end - 1))) {
+            erase_locations.insert(block.location);
+        }
+    }
+    InvalidateBasicBlocks(erase_locations);
 }
 
 void A32AddressSpace::EmitPrelude() {
@@ -446,13 +454,6 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
 
         .very_verbose_debugging_output = conf.very_verbose_debugging_output,
     };
-}
-
-void A32AddressSpace::RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo&) {
-    const A32::LocationDescriptor descriptor{block.Location()};
-    const A32::LocationDescriptor end_location{block.EndLocation()};
-    const auto range = boost::icl::discrete_interval<u32>::closed(descriptor.PC(), end_location.PC() - 1);
-    block_ranges.AddRange(range, descriptor);
 }
 
 }  // namespace Dynarmic::Backend::Arm64

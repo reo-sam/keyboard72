@@ -24,6 +24,13 @@ commits, except for the changes listed below. Licenses: `LICENSE.txt`
 - `src/dynarmic/backend/arm64/address_space.{h,cpp}`: compact per-block
   bookkeeping (see that commit's message). It cut the keyboard's memory after
   typing on a test phone from 517 to 330 MB with unchanged typing times.
+- The same files, `a32_address_space.{h,cpp}`, `emit_arm64.{h,cpp}` and
+  `emit_arm64_memory.cpp`: what was left of it, five hash tables and an interval
+  map with a set per block, is now four arrays of offsets into the code cache and
+  one open-addressed table. For the 107,000 blocks of a start that is about 8
+  instead of 80 MB, and translating takes less time. Relinking flushes the
+  instruction cache for the changed instructions only. `InvalidateCacheRanges`
+  goes through all blocks; it is hardly ever used here.
 - `src/dynarmic/common/memory_pool.cpp`: freed IR instruction slabs (one per
   compiled block, a few hundred KiB each) are kept per thread for reuse. With
   GrapheneOS's hardened allocator every such allocation was a fresh mapping,

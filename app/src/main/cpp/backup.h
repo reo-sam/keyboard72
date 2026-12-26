@@ -2,10 +2,10 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace nin {
 class Engine;
+class EngineImage;
 class Guest;
 
 // The engine's own backup text: what its menus put in a text box and its
@@ -30,5 +30,5 @@ void finishImport(Engine& e);
 // Boot-time engine patch (hash-guarded): the import prompts open at a fixed
 // point that the engine keeps on the keyboard, instead of at its page middle,
 // which is unset on Android and put them partly off a short keyboard.
-bool installBackupPrompts(Guest& g, const std::vector<uint8_t>& image);
+bool installBackupPrompts(Guest& g, const EngineImage& image);
 }  // namespace nin

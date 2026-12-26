@@ -36,8 +36,9 @@ void patchVersionLabels(Guest& g, const std::string& label) {
     NIN_LOGW("version label '%s' longer than %zu characters; not shown", label.c_str(), date.size());
     return;
   }
-  uint8_t* image = g.host(kImageBase);
-  const size_t size = g.imageEnd() - kImageBase;
+  const auto [begin, end] = g.section(".rodata");
+  uint8_t* image = g.host(begin);
+  const size_t size = end - begin;
   for (const char* text : {"v. Sep  9 2017", "NIN v. Sep  9 2017 \nprocess restarted", "simplified options v.Sep  9 2017"}) {
     const std::string needle(text, std::strlen(text) + 1);  // whole string, with its terminator
     uint8_t* hit = std::search(image, image + size, needle.begin(), needle.end());
@@ -51,13 +52,14 @@ void patchVersionLabels(Guest& g, const std::string& label) {
 
 }  // namespace
 
-void Engine::boot(const std::vector<uint8_t>& image) {
+void Engine::boot(std::unique_ptr<EngineImage> packed) {
+  const EngineImage& image = *packed;
   const bool emoji = colorEmojiRequested();
   std::vector<std::string> hooked{"_ZN5Shing12reportAssertEPKciS1_S1_S1_RKSs"};
   if (emoji)
     for (std::string& name : emojiHookSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : wordUseSymbols()) hooked.push_back(std::move(name));
-  guest_.loadElf(image, hooked);
+  guest_.loadElf(std::move(packed), hooked);
   guest_.watchAssertions();
   if (diagnosticBypassRequested()) installDiagnosticBypass(guest_, image);
   if (jniSyncBypassRequested()) installJniSyncBypass(guest_, image);

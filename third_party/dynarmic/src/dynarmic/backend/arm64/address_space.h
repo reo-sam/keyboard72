@@ -6,13 +6,11 @@
 #pragma once
 
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <mcl/stdint.hpp>
 #include <oaknut/code_block.hpp>
 #include <oaknut/oaknut.hpp>
-#include <tsl/robin_map.h>
 #include <tsl/robin_set.h>
 
 #include "dynarmic/backend/arm64/emit_arm64.h"
@@ -43,8 +41,8 @@ public:
     // Emitted blocks in the order they were emitted.
     template<typename F>
     void ForEachEmitted(F f) const {
-        for (const auto& [entry_point, location] : reverse_block_entries) {
-            f(location);
+        for (const auto& block : blocks) {
+            f(block.location);
         }
     }
 
@@ -88,8 +86,7 @@ protected:
     size_t GetRemainingSize();
     EmittedBlockInfo Emit(IR::Block ir_block);
     void Link(EmittedBlockInfo& block);
-    void LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list);
-    void LinkBlockLink(const CodePtr entry_point, const CodePtr target_ptr, std::ptrdiff_t ptr_offset, BlockRelocationType type);
+    void LinkBlockLink(CodePtr site, CodePtr target_ptr, BlockRelocationType type);
     void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
 
     FakeCall FastmemCallback(u64 host_pc);
@@ -98,30 +95,65 @@ protected:
     oaknut::CodeBlock mem;
     oaknut::CodeGenerator code;
 
-    // What an emitted block keeps for relinking: its size and one flat list of
-    // block-link sites. EmittedBlockInfo (200 bytes, three containers) used to be
-    // stored whole per block, inline in the hash table; its relocations are only
-    // needed while the block is first linked.
-    struct BlockLinkSite {
-        IR::LocationDescriptor target;
-        u32 code_offset;
-        BlockRelocationType type;
-    };
-    struct StoredBlockInfo {
-        size_t size;
-        std::vector<BlockLinkSite> block_links;
-    };
+    // Everything below is kept for every emitted block, a hundred thousand of them for
+    // a large guest, so it is plain arrays of offsets into the code cache.
+    static constexpr u32 none = ~u32(0);
 
-    // A IR::LocationDescriptor will have one current CodePtr.
-    // However, there can be multiple other CodePtrs which are older, previously invalidated blocks.
-    tsl::robin_map<IR::LocationDescriptor, CodePtr> block_entries;
-    // Sorted by entry point: code is only appended until ClearCache empties everything.
-    std::vector<std::pair<CodePtr, IR::LocationDescriptor>> reverse_block_entries;
-    tsl::robin_map<CodePtr, StoredBlockInfo> block_infos;
-    // Fastmem patch sites by absolute host pc (was a map per block).
-    tsl::robin_map<CodePtr, FastmemPatchInfo> fastmem_patch_info;
-    // Blocks that link to a descriptor. Each block registers once per target.
-    tsl::robin_map<IR::LocationDescriptor, std::vector<CodePtr>> block_references;
+    u32 CodeOffset(CodePtr ptr) const { return static_cast<u32>(ptr - reinterpret_cast<CodePtr>(mem.ptr())); }
+    CodePtr CodeAt(u32 offset) const { return reinterpret_cast<CodePtr>(mem.ptr()) + offset; }
+
+    // Sorted by code: it is only appended until ClearCache empties everything. Older,
+    // invalidated blocks stay in it.
+    struct EmittedBlock {
+        IR::LocationDescriptor location;
+        u32 code_offset;
+        u32 guest_end;  // low half of the address behind the block's guest code
+    };
+    std::vector<EmittedBlock> blocks;
+    const EmittedBlock* FindBlock(CodePtr host_pc) const;
+
+    // A place in emitted code that jumps to or loads the address of a block.
+    struct BlockLinkSite {
+        u32 next;  // site with the same target, or none
+        u32 code_offset : 31;
+        u32 type : 1;
+    };
+    static_assert(sizeof(BlockLinkSite) == 8);
+    std::vector<BlockLinkSite> block_links;
+
+    // For each location its current code, if any, and what links to it, whether or not
+    // there is code: an open-addressed table that grows by a quarter.
+    struct Target {
+        u64 location = ~u64(0);
+        u32 code_offset = none;
+        u32 first_link = none;
+    };
+    static_assert(sizeof(Target) == 16);
+    class TargetTable {
+    public:
+        Target* Find(IR::LocationDescriptor location);
+        // The reference holds until the next call.
+        Target& FindOrAdd(IR::LocationDescriptor location);
+        void Clear();
+
+    private:
+        size_t Slot(u64 location) const;
+        void Grow();
+
+        std::vector<Target> slots;
+        size_t used = 0;
+    };
+    TargetTable targets;
+
+    // Fastmem patch sites, sorted by code.
+    struct FastmemSite {
+        u32 code_offset;
+        u32 fallback_offset;
+        u32 inst_name : 31;
+        u32 recompile : 1;
+    };
+    static_assert(sizeof(FastmemSite) == 12);
+    std::vector<FastmemSite> fastmem_sites;
 
     // Empty unless the frontend's dispatcher uses it.
     std::vector<FastDispatchEntry> fast_dispatch_table;

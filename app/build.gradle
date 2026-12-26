@@ -117,6 +117,10 @@ android {
             assets.srcDirs += "$buildDir/generated/ninEngineAssets"
         }
     }
+    // Compressed already; stored as it is, the app can map it.
+    androidResources {
+        noCompress += 'nin'
+    }
     // 16 KB page devices. This AGP (8.0) aligns uncompressed libraries in the
     // APK to 4 KB only, so ship them compressed and let the installer extract
     // them; libgl2jni.so itself links with 16 KB segment alignment. DataStore's
@@ -130,13 +134,49 @@ android {
     }
 }
 
-// Package the untouched 32-bit engine as assets/nintype/libgl2jni-armeabi.so.
-def copyNinEngine = tasks.register('copyNinEngine', Copy) {
-    from('src/main/jniLibs/armeabi') { include 'libgl2jni.so' }
-    into "$buildDir/generated/ninEngineAssets/nintype"
-    rename 'libgl2jni.so', 'libgl2jni-armeabi.so'
+// Package the untouched 32-bit engine as assets/nintype/libgl2jni-armeabi.nin: the same
+// bytes, compressed in pieces of 64 KB, so that the app can load what it uses of them
+// (format: src/main/cpp/engine_image.cpp).
+abstract class PackNinEngine extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getEngine()
+    @OutputDirectory abstract DirectoryProperty getAssets()
+
+    @TaskAction void pack() {
+        final int piece = 0x10000
+        byte[] library = engine.get().asFile.bytes
+        List<byte[]> pieces = []
+        for (int at = 0; at < library.length; at += piece) {
+            def deflater = new java.util.zip.Deflater(9, true)
+            deflater.setInput(library, at, Math.min(piece, library.length - at))
+            deflater.finish()
+            byte[] out = new byte[2 * piece]
+            int length = 0
+            while (!deflater.finished()) length += deflater.deflate(out, length, out.length - length)
+            deflater.end()
+            pieces.add(Arrays.copyOf(out, length))
+        }
+        int offset = 48 + 4 * (pieces.size() + 1)
+        def head = java.nio.ByteBuffer.allocate(offset).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        head.put('NINPACK1'.getBytes('US-ASCII')).putInt(library.length).putInt(piece)
+        head.put(java.security.MessageDigest.getInstance('SHA-256').digest(library)).putInt(offset)
+        for (byte[] p : pieces) {
+            offset += p.length
+            head.putInt(offset)
+        }
+        def file = new File(assets.get().asFile, 'nintype/libgl2jni-armeabi.nin')
+        file.parentFile.deleteDir()
+        file.parentFile.mkdirs()
+        file.withOutputStream { stream ->
+            stream.write(head.array())
+            pieces.each { stream.write(it) }
+        }
+    }
 }
-preBuild.dependsOn(copyNinEngine)
+def packNinEngine = tasks.register('packNinEngine', PackNinEngine) {
+    engine = file('src/main/jniLibs/armeabi/libgl2jni.so')
+    assets = layout.buildDirectory.dir('generated/ninEngineAssets')
+}
+preBuild.dependsOn(packNinEngine)
 tasks.withType(KotlinCompile).configureEach {
     kotlinOptions {
         freeCompilerArgs += [
