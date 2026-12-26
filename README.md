@@ -71,6 +71,13 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   things up and look after the app. It is one text file, `app/src/main/res/raw/manual.txt`, written fresh from the
   engine's own help pages and tried out against the engine
 
+### 72.0.5
+
+- The manual covers more: symbols with the space bar held, the symbol board under the period key, flicks from the
+  space bar, your own shortcuts and actions, the option search and Simple Mode. Its topics were checked against the
+  [Nintype Manual](https://www.reddit.com/r/nintype/comments/2wvmsj/manual_the_nintype_manual/) by Secretss and
+  others on r/nintype, and only what this engine does is in it
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
