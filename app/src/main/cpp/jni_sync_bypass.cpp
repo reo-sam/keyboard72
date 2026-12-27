@@ -23,7 +23,7 @@ bool jniSyncBypassRequested() {
 #endif
 }
 
-bool installJniSyncBypass(Guest& g, const std::vector<uint8_t>& image) {
+bool installJniSyncBypass(Guest& g, const EngineImage& image) {
   // JNI::initenv: branch over its inline clear(classes)/clear(shortcuts).
   // env, thread, lastthreadpoint and global_clazz_object_version still update.
   // Argument-bearing calls still run Class::maybeRefreshClazz. AndroidJavaHost

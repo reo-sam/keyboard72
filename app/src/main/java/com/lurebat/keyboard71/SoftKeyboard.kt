@@ -29,6 +29,7 @@ import com.jormy.nin.NINLib.onExternalSelChange
 import com.jormy.nin.NINLib.onTextSelection
 import com.jormy.nin.NINLib.onWordDestruction
 import com.lurebat.keyboard71.tasker.triggerBasicTaskerEvent
+import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,13 @@ class SoftKeyboard : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         keyboard = this
+        CrashReport.install(this)
+        WordList.refresh(this)
+        // The engine takes a second or more to start. Android usually creates the
+        // service well before the keyboard is first shown, so start it now, in the
+        // background. The list of code to prepare goes with the app's version.
+        val blocks = File(codeCacheDir, "startup-blocks.bin").path
+        Thread({ NINLib.preload(blocks) }, "nin-preload").start()
         window.window?.addFlags(
             WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
@@ -75,13 +83,30 @@ class SoftKeyboard : InputMethodService() {
         // Field behavior from the launch page, kept current while the keyboard runs.
         FieldRules.current = runBlocking { FieldRules.flow(this@SoftKeyboard).first() }
         rulesScope.launch { FieldRules.flow(this@SoftKeyboard).collect { FieldRules.current = it } }
+        WeeklyCopy.load(this)
+        runBlocking { Themes.load(this@SoftKeyboard) }
     }
 
+    private val weeklyCopy by lazy { WeeklyCopy.Watch(this) }
+
     private val rulesScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        NINView.checkTouches(hiding = true)
+        CrashReport.setPlace(this, null)
+        weeklyCopy.stop()
+        mainHandler.removeCallbacks(trimHidden)
+        mainHandler.postDelayed(trimHidden, TRIM_HIDDEN_MS)
+    }
+
+    // A hidden keyboard takes no steps, so it doesn't get to NINView's own trimming.
+    private val trimHidden = Runnable { Thread({ NINLib.trimMemory() }, "nin-trim").start() }
 
     override fun onDestroy() {
         rulesScope.cancel()
         mainHandler.removeCallbacks(surfaceCheck)
+        mainHandler.removeCallbacks(trimHidden)
         unregisterReceiver(screenReceiver)
         super.onDestroy()
     }
@@ -140,8 +165,10 @@ class SoftKeyboard : InputMethodService() {
 
     override fun onStartInputView(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInputView(attribute, restarting)
+        mainHandler.removeCallbacks(trimHidden)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !restarting) inlineStrip.clear()
         bootScreen?.watch()
+        CrashReport.setPlace(this, attribute.packageName)
 
         Log.d("SoftKeyboard",
             "------------ jormoust Editor Info : ${attribute.packageName} | ${attribute.fieldName}|${attribute.inputType}"
@@ -152,6 +179,8 @@ class SoftKeyboard : InputMethodService() {
             attribute.packageName, attribute.fieldName, field.mode, field.keyboardType, field.returnKeyType,
         )
         lastFieldChange = fieldChange
+        // Android restarts the input view when dark mode changes, so this keeps up with it.
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
         doTextEvent(fieldChange)
 
         val initialBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextBeforeCursor(1000, 0) else currentInputConnection?.getTextBeforeCursor(1000, 0)
@@ -165,6 +194,7 @@ class SoftKeyboard : InputMethodService() {
 
         mainHandler.removeCallbacks(surfaceCheck)
         mainHandler.postDelayed(surfaceCheck, SURFACE_CHECK_DELAY_MS)
+        weeklyCopy.start()
     }
 
     // Showing the keyboard again shortly after hiding it (seen on recent Android versions) can
@@ -180,6 +210,13 @@ class SoftKeyboard : InputMethodService() {
         lastFieldChange?.let { doTextEvent(it) }
         textSyncController.onEngineRestart(currentInputConnection, ::doTextEvent)
     }
+
+    /** Shows the theme for now. An idle engine redraws only when it is told of the field again. */
+    fun showTheme() {
+        doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
+        if (isInputViewShown) resendField()
+    }
+
     private var surfaceRecoveries = 0
     private val surfaceCheck = Runnable { restoreLostSurface() }
 
@@ -224,6 +261,8 @@ class SoftKeyboard : InputMethodService() {
             }
             try {
                 when (event) {
+                    is TextBoxEvent.Appearance -> Themes.show(event.slot)
+
                     is TextBoxEvent.AppFieldChange -> {
                         NINLib.setFieldTypes(event.keyboardType, event.returnKeyType)
                         onChangeAppOrTextbox(event.packageName, event.field, event.mode)
@@ -315,6 +354,7 @@ class SoftKeyboard : InputMethodService() {
 
         private const val SURFACE_CHECK_DELAY_MS = 150L
         private const val MAX_SURFACE_RECOVERIES = 2
+        private const val TRIM_HIDDEN_MS = 3000L
 
         var keyboard: SoftKeyboard? = null
         var ninView: NINView? = null

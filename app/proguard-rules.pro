@@ -7,3 +7,6 @@
 # The Tasker plugin library finds its input and output fields by reflection.
 -keep class com.joaomgcd.taskerpluginlibrary.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+
+# File names and line numbers, for the crash report's code positions.
+-keepattributes SourceFile,LineNumberTable

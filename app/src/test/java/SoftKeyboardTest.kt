@@ -209,6 +209,21 @@ class SoftKeyboardTest {
     }
 
     @Test
+    fun testBackspaceTakesWholeEmoji() {
+        val emoji = listOf(
+            "👋", "👋🏽", "❤️", "☎", "1️⃣", "#⃣", "🇮🇳", "👨‍👩‍👧‍👦", "🧑🏽‍❤️‍💋‍🧑🏻", "🏳️‍🌈", "🏴\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F",
+        )
+        for (before in listOf("", "hi", "hi ", "12", "👋", "🇮🇳", "❤️", "नमस्ते"))
+            for (one in emoji)
+                for (single in listOf(true, false))
+                    assertEquals("$before + $one", before, remaining(before + one, null, single))
+        assertEquals("🇮🇳", remaining("🇮🇳🇮", null))
+        assertEquals("1", remaining("12", null))
+        assertEquals("क्", remaining("क्\u200D", null)) // joiners in Hindi are not emoji
+        assertEquals("👋", remaining("👋a", null))
+    }
+
+    @Test
     fun testBackspaceModes() {
         assertEquals("Hello world.".dropLast(1), remaining("Hello world. How are you", "S"))
         assertEquals("one", remaining("one\ntwo three", "L"))
@@ -485,6 +500,22 @@ class SoftKeyboardTest {
     fun testEngineHearsOfBackspace() {
         val field = Field("Hello world|").send(TextOp.SimpleBackspace(false))
         assertEquals("Hello ", field.lastSelection.textBefore)
+    }
+
+    @Test
+    fun testEngineHearsWhichWordBackspaceTook() {
+        fun heard(text: String, op: TextOp) = Field(text).send(op).events
+            .filterIsInstance<TextBoxEvent.WordDestruction>().map { it.destroyedWord to it.destroyedString }
+        // Expected values are those of the engine's textbuffer_performbackspace.
+        assertEquals(listOf("world" to "world"), heard("Hello world|", TextOp.SimpleBackspace(false)))
+        assertEquals("don’t", heard("I don’t|", TextOp.SimpleBackspace(false)).single().first)
+        assertEquals("ray", heard("an x-ray|", TextOp.SimpleBackspace(false)).single().first)
+        assertEquals(listOf("world" to "d"), heard("Hello world|", TextOp.SimpleBackspace(true)))
+        assertEquals(emptyList<Any>(), heard("Hello world |", TextOp.SimpleBackspace(false)))
+        assertEquals(emptyList<Any>(), heard("Hello,|", TextOp.SimpleBackspace(false)))
+        // First the word, then the text without it.
+        val events = Field("Hello world|").send(TextOp.SimpleBackspace(false)).events
+        assertTrue(events[events.size - 2] is TextBoxEvent.WordDestruction && events.last() is TextBoxEvent.Selection)
     }
 
     @Test

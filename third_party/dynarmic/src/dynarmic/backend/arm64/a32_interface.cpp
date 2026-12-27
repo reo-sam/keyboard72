@@ -126,6 +126,20 @@ struct Jit::Impl final {
         ASSERT_FALSE("Unimplemented");
     }
 
+    void Precompile(const std::uint64_t* locations, std::size_t count) {
+        ASSERT(!jit_interface->is_executing);
+        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
+        for (std::size_t i = 0; i < count; i++) {
+            current_address_space.GetOrEmit(IR::LocationDescriptor{locations[i]});
+        }
+    }
+
+    std::vector<std::uint64_t> CompiledLocations() const {
+        std::vector<std::uint64_t> locations;
+        current_address_space.ForEachEmitted([&](IR::LocationDescriptor l) { locations.push_back(l.Value()); });
+        return locations;
+    }
+
 private:
     void PerformRequestedCacheInvalidation(HaltReason hr) {
         if (Has(hr, HaltReason::CacheInvalidation)) {
@@ -230,6 +244,14 @@ void Jit::SetFpscr(std::uint32_t value) {
 
 void Jit::ClearExclusiveState() {
     impl->ClearExclusiveState();
+}
+
+void Jit::Precompile(const std::uint64_t* locations, std::size_t count) {
+    impl->Precompile(locations, count);
+}
+
+std::vector<std::uint64_t> Jit::CompiledLocations() const {
+    return impl->CompiledLocations();
 }
 
 void Jit::DumpDisassembly() const {

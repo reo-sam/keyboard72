@@ -5,8 +5,9 @@
 
 #pragma once
 
+#include <boost/icl/interval_set.hpp>
+
 #include "dynarmic/backend/arm64/address_space.h"
-#include "dynarmic/backend/block_range_information.h"
 #include "dynarmic/interface/A32/config.h"
 
 namespace Dynarmic::Backend::Arm64 {
@@ -26,10 +27,9 @@ protected:
 
     void EmitPrelude();
     EmitConfig GetEmitConfig() override;
-    void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) override;
+    void RegisterNewBasicBlock(const IR::Block&, const EmittedBlockInfo&) override {}
 
     const A32::UserConfig conf;
-    BlockRangeInformation<u32> block_ranges;
 };
 
 }  // namespace Dynarmic::Backend::Arm64

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "see_through.h"
 
 namespace nin {
 namespace {
@@ -20,6 +21,7 @@ struct GlState {
   // Objects the engine created and has not deleted, released when it shuts
   // down: the EGL context outlives the engine (see NINView.ContextFactory).
   std::set<GLuint> buffers, framebuffers, renderbuffers, textures, programs, shaders;
+  SeeThrough seeThrough;
 };
 
 void track(std::set<GLuint>& set, GLsizei n, const GLuint* names, bool add) {
@@ -40,6 +42,7 @@ void deleteAll(std::set<GLuint>& set, void (*del)(GLsizei, const GLuint*)) {
 void installGles(Engine& e) {
   auto* st = new GlState;
   e.onShutdown([st] {
+    st->seeThrough.release();
     deleteAll(st->buffers, glDeleteBuffers);
     deleteAll(st->framebuffers, glDeleteFramebuffers);
     deleteAll(st->renderbuffers, glDeleteRenderbuffers);
@@ -71,11 +74,20 @@ void installGles(Engine& e) {
     if (target == GL_ARRAY_BUFFER) st->arrayBuffer = buffer;
     glBindBuffer(target, buffer);
   });
-  V2(glBindFramebuffer, GLenum, GLuint);
+  def("glBindFramebuffer", [st](Guest& g, Args& a) {
+    GLenum target = a.u32();
+    st->seeThrough.bindFramebuffer(target, a.u32());
+  });
   V2(glBindRenderbuffer, GLenum, GLuint);
   V2(glBindTexture, GLenum, GLuint);
-  V2(glBlendFunc, GLenum, GLenum);
-  V4(glBlendFuncSeparate, GLenum, GLenum, GLenum, GLenum);
+  def("glBlendFunc", [st](Guest& g, Args& a) {
+    GLenum src = a.u32(), dst = a.u32();
+    st->seeThrough.blendFunc(src, dst, src, dst);
+  });
+  def("glBlendFuncSeparate", [st](Guest& g, Args& a) {
+    GLenum src = a.u32(), dst = a.u32(), srcAlpha = a.u32(), dstAlpha = a.u32();
+    st->seeThrough.blendFunc(src, dst, srcAlpha, dstAlpha);
+  });
   def("glBufferData", [ptr](Guest& g, Args& a) {
     GLenum target = a.u32();
     GLsizeiptr size = GLsizeiptr(a.i32());
@@ -84,7 +96,7 @@ void installGles(Engine& e) {
     glBufferData(target, size, data, usage);
   });
   def("glCheckFramebufferStatus", [](Guest& g, Args& a) { g.ret32(glCheckFramebufferStatus(a.u32())); });
-  V1(glClear, GLbitfield);
+  def("glClear", [st](Guest& g, Args& a) { st->seeThrough.clear(a.u32()); });
   def("glClearColor", [](Guest& g, Args& a) {
     float r = a.f32(), gg = a.f32(), b = a.f32(), al = a.f32();
     glClearColor(r, gg, b, al);
@@ -122,6 +134,7 @@ void installGles(Engine& e) {
   def("glDeleteProgram", [st](Guest& g, Args& a) {
     GLuint p = a.u32();
     st->programs.erase(p);
+    st->seeThrough.deleteProgram(p);
     glDeleteProgram(p);
   });
   def("glDeleteShader", [st](Guest& g, Args& a) {
@@ -137,7 +150,11 @@ void installGles(Engine& e) {
   });
   V1(glDisable, GLenum);
   V1(glDisableVertexAttribArray, GLuint);
-  V3(glDrawArrays, GLenum, GLint, GLsizei);
+  def("glDrawArrays", [st](Guest& g, Args& a) {
+    GLenum mode = a.u32();
+    GLint first = a.i32();
+    st->seeThrough.drawArrays(mode, first, a.i32());
+  });
   V1(glEnable, GLenum);
   V1(glEnableVertexAttribArray, GLuint);
   V4(glFramebufferRenderbuffer, GLenum, GLenum, GLenum, GLuint);
@@ -277,7 +294,7 @@ void installGles(Engine& e) {
     GLboolean transpose = GLboolean(a.u32());
     glUniformMatrix4fv(l, n, transpose, g.hp<GLfloat>(a.u32()));
   });
-  V1(glUseProgram, GLuint);
+  def("glUseProgram", [st](Guest& g, Args& a) { st->seeThrough.useProgram(a.u32()); });
   def("glVertexAttribPointer", [st](Guest& g, Args& a) {
     GLuint index = a.u32();
     GLint size = a.i32();

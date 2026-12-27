@@ -26,6 +26,12 @@ struct JValue {
   JValue() : j(0) {}
 };
 
+// One emoji as Android draws it: from the pen position, `ascent` above the baseline.
+struct EmojiBitmap {
+  int32_t width = 0, height = 0, ascent = 0, advance = 0;
+  std::vector<uint32_t> rgba;  // bytes in that order; empty: nothing
+};
+
 // The Java side as seen by the engine. Android: real JNI (jni_bridge.cpp).
 class JavaHost {
  public:
@@ -49,6 +55,11 @@ class JavaHost {
   virtual int32_t arrayLength(uint32_t array) = 0;
   // Asset access for AAssetManager_* (the Java AssetManager object -> bytes).
   virtual bool readAsset(uint32_t asset_manager, const std::string& name, std::vector<uint8_t>& out) = 0;
+  // Emoji (emoji.cpp). False if there is no glyph for this one.
+  virtual bool drawEmoji(const std::string& /*utf8*/, int32_t /*size*/, EmojiBitmap& /*out*/) { return false; }
+  // Takes out of the emoji board's list what can't be drawn.
+  virtual void filterEmojiList(std::vector<uint8_t>& /*list*/) {}
+  virtual std::string filesDir() { return {}; }  // of the app
   // Called when a top-level native call returns (release local references).
   virtual void endCall() = 0;
 };
@@ -69,7 +80,7 @@ class Engine {
   Engine(JavaHost* java, Platform platform);
   ~Engine();
   // Load and link the original library, then run its static constructors.
-  void boot(const std::vector<uint8_t>& image);
+  void boot(std::unique_ptr<EngineImage> image);
   // Call an exported JNI function of the original library by name.
   uint64_t callExport(const std::string& name, const std::vector<uint32_t>& words);
   // Releases what the bridges hold outside guest memory (host files, GL

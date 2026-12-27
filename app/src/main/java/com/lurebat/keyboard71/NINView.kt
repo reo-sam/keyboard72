@@ -7,6 +7,7 @@ import android.opengl.EGL14
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
@@ -22,7 +23,6 @@ import com.jormy.nin.Utils.prin
 import com.jormy.nin.Utils.tracedims
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.locks.LockSupport
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLContext
@@ -264,8 +264,8 @@ class NINView(context: Context) : EXSurfaceView(context) {
                 )
             )
         }
-        globalView.requestRender()
         wakeRenderer()
+        watchTouches()
         return true
     }
 
@@ -318,7 +318,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
 
     class Renderer : EXSurfaceView.Renderer {
         override fun onDrawFrame(gl10: GL10) {
-            paceFrozenStep()
+            restWhileFrozen()
             while (true) {
                 val rti = movementEventsQueue.poll()
                 if (rti != null) {
@@ -354,26 +354,37 @@ class NINView(context: Context) : EXSurfaceView(context) {
         // was running, everything it had made in the old one is lost and it can't
         // make it again (it would draw nothing), so start a fresh engine.
         override fun onSurfaceCreated(gl10: GL10, config: EGLConfig) {
-            if (NINLib.engineStage() == ENGINE_STOPPED || engineContext === ContextFactory.eglContext) return
+            // Not yet drawn anywhere: only loaded, by NINLib.preload.
+            if (engineContext == null || engineContext === ContextFactory.eglContext) return
             Log.w(TAG, "OpenGL context lost; restarting the engine")
+            CrashReport.event("Android took the graphics away; the engine was started again", false, emptyList())
             stopEngine()
             SoftKeyboard.keyboard?.resendField()  // relayed once onSurfaceChanged has booted it
         }
     }
 
     companion object {
-        // Idle pacing. The renderer is continuous, as in the original app, and
-        // the engine must keep stepping while idle: its timers (spacebar
-        // messages, freeze countdowns) run inside steps. But a frozen engine
-        // draws nothing, so its steps no longer wait for the display and ran
-        // at the shim's 250 Hz floor. While frozen, space steps at 60 Hz, the
-        // display rate of the phones the engine was written for; a touch or
-        // editor event ends the wait at once. Drawing frames are unchanged.
-        private const val FROZEN_STEP_NANOS = 16_666_667L
+        // Idle pacing. The renderer is continuous, as in the original app, but
+        // within a second or so of the last touch the engine freezes itself: it
+        // draws nothing until something happens. It must still step now and then,
+        // since its timers run inside steps. The first steps come at 60 Hz, the
+        // display rate of the phones the engine was written for, then 4 times a
+        // second (Keyboard 67's idle rate). A touch or editor event ends the wait
+        // at once. Drawing frames are unchanged.
+        private const val FROZEN_STEP_MS = 16L
+        private const val IDLE_STEP_MS = 250L
+        private const val IDLE_AFTER_MS = 2000L
         @Volatile private var engineFrozen = false
-        @Volatile private var renderThread: Thread? = null
         private val wakeRequested = AtomicBoolean(false)
-        private var lastStepNanos = 0L
+        @Volatile private var frozenSinceMs = 0L  // set on the GL thread; 0 when not frozen or just woken
+        private const val TRIM_AFTER_MS = 5000L
+        private var trimmed = false  // in this rest (GL thread)
+
+        /** Whether the engine has waited this long for a touch or an editor event, with nothing moving. */
+        fun idleFor(ms: Long): Boolean {
+            val since = frozenSinceMs
+            return engineFrozen && since != 0L && SystemClock.uptimeMillis() - since >= ms
+        }
 
         // Work that must run on this thread with the engine initialized, i.e. while
         // the keyboard is shown (backups from the launch page; see Backups.kt).
@@ -413,17 +424,19 @@ class NINView(context: Context) : EXSurfaceView(context) {
 
         private fun initEngine() {
             val metrics = globalView.resources.displayMetrics
-            init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
             engineContext = ContextFactory.eglContext
+            init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
+            Themes.show(Themes.slot(globalView.context))  // a fresh engine is back at the dark one
         }
 
-        // The EGL context the engine's GL objects live in (GL thread).
+        // The EGL context the engine's GL objects live in (GL thread); null until
+        // initEngine and after stopEngine.
         private var engineContext: EGLContext? = null
-        private const val ENGINE_STOPPED = 0  // NINLib.engineStage
 
         /** Shuts the engine down; the next [initEngine] boots a fresh one. */
         private fun stopEngine() {
             NINLib.restartEngine()
+            engineContext = null
             SoftKeyboard.keyboard?.bootScreen?.let { screen -> screen.post { screen.watch() } }
             engineFrozen = false
             movementEventsQueue.clear()  // touches meant for the old engine's keys
@@ -446,21 +459,54 @@ class NINView(context: Context) : EXSurfaceView(context) {
 
         fun wakeRenderer() {
             wakeRequested.set(true)
-            renderThread?.let { LockSupport.unpark(it) }
+            if (::globalView.isInitialized) globalView.requestRender()  // ends the wait below
         }
 
-        private fun paceFrozenStep() {
-            renderThread = Thread.currentThread()
-            if (engineFrozen) {
-                val deadline = lastStepNanos + FROZEN_STEP_NANOS
-                while (!wakeRequested.get()) {
-                    val left = deadline - System.nanoTime()
-                    if (left <= 0) break
-                    LockSupport.parkNanos(left)
-                }
+        // A keyboard that no longer takes touches (main thread). The engine's thread
+        // takes them all within a frame, so one that is still the oldest in the
+        // queue seconds later means that it hangs. Looked at only after a touch.
+        private const val STUCK_AFTER_MS = 5000L
+        private const val STUCK_WHEN_HIDDEN_MS = 2500L
+        private var watchedTouch: RelayTouchInfo? = null
+        private var watchedSinceMs = 0L
+        private var stuckNoted = false
+        private val touchCheck = Runnable { checkTouches(hiding = false) }
+
+        private fun watchTouches() {
+            if (watchedTouch != null) return
+            watchedTouch = movementEventsQueue.peek() ?: return
+            watchedSinceMs = SystemClock.uptimeMillis()
+            main.postDelayed(touchCheck, STUCK_AFTER_MS)
+        }
+
+        fun checkTouches(hiding: Boolean) {
+            main.removeCallbacks(touchCheck)
+            val touch = watchedTouch ?: return
+            watchedTouch = null
+            val waited = SystemClock.uptimeMillis() - watchedSinceMs
+            if (movementEventsQueue.peek() !== touch) stuckNoted = false
+            else if (waited >= (if (hiding) STUCK_WHEN_HIDDEN_MS else STUCK_AFTER_MS) && !stuckNoted) {
+                stuckNoted = true  // once per hang
+                CrashReport.stuck(waited / 1000)
             }
-            wakeRequested.set(false)
-            lastStepNanos = System.nanoTime()
+        }
+
+        private fun restWhileFrozen() {
+            if (engineFrozen && !wakeRequested.get()) {
+                val now = SystemClock.uptimeMillis()
+                if (frozenSinceMs == 0L) {
+                    frozenSinceMs = now
+                    trimmed = false
+                }
+                if (!trimmed && now - frozenSinceMs >= TRIM_AFTER_MS) {
+                    trimmed = true
+                    NINLib.trimMemory()
+                }
+                rest(if (now - frozenSinceMs < IDLE_AFTER_MS) FROZEN_STEP_MS else IDLE_STEP_MS, wakeRequested::get)
+            } else {
+                frozenSinceMs = 0L
+            }
+            if (wakeRequested.getAndSet(false)) frozenSinceMs = 0L
         }
 
         var globalContextFactory: ContextFactory? = null

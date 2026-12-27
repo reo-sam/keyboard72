@@ -45,7 +45,7 @@ void answer(Guest& g) {
 
 }  // namespace
 
-bool installMemoryQuery(Guest& g, const std::vector<uint8_t>& image) {
+bool installMemoryQuery(Guest& g, const EngineImage& image) {
   if (kStubs + 8 * g.importStubCount() > kTrapStub) {
     NIN_LOGW("memory query refused: no free stub slot");
     return false;

@@ -92,6 +92,13 @@ public:
     /// Debugging: Dump a disassembly all compiled code to the console.
     void DumpDisassembly() const;
 
+    /// Compiles blocks ahead of time without running them. `locations` come from CompiledLocations.
+    /// Cannot be called from a callback.
+    void Precompile(const std::uint64_t* locations, std::size_t count);
+
+    /// The blocks compiled so far (guest address and mode), in the order they were compiled.
+    std::vector<std::uint64_t> CompiledLocations() const;
+
     /**
      * Disassemble the instructions following the current pc and return
      * the resulting instructions as a vector of their string representations.
