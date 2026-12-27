@@ -124,38 +124,36 @@ class NINView(context: Context) : EXSurfaceView(context) {
             egl10: EGL10,
             display: EGLDisplay,
             eglConfig: EGLConfig
-        ): EGLContext {
-            if (eglContext == null) {
-                Log.w(TAG, "creating OpenGL ES 2.0 context")
-                checkEglError("Before eglCreateContext", egl10)
-                val context = egl10.eglCreateContext(
-                    display,
-                    eglConfig,
-                    EGL10.EGL_NO_CONTEXT,
-                    intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
-                )
-                checkEglError("After eglCreateContext", egl10)
+        ): EGLContext? {
+            val current = eglContext
+            if (current != null && display === eglDisplay) return current
+            Log.w(TAG, "creating OpenGL ES 2.0 context")
+            checkEglError("Before eglCreateContext", egl10)
+            val context = egl10.eglCreateContext(
+                display,
+                eglConfig,
+                EGL10.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            )
+            checkEglError("After eglCreateContext", egl10)
+            // Keep only a context that exists; EXSurfaceView tries again without one.
+            if (context != null && context !== EGL10.EGL_NO_CONTEXT) {
                 eglContext = context
                 eglDisplay = display
-                return context
             }
-            if (display !== eglDisplay) {
-                prin("BUT THE DISPLAY IS FUCKING DIFFERENT!")
-                Thread.currentThread()
-                Thread.dumpStack()
-                System.exit(1)
-            }
-            return eglContext!!
+            return context
         }
 
         // com.jormy.nin.EXSurfaceView.EGLContextFactory
+        // The engine's textures and shaders go with the context: the renderer
+        // restarts the engine when it gets another one (onSurfaceCreated).
         override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
-            prin("--------------------- Destroy context, but nope")
-            prin("Exiting, because we need to recreate the OGL Context!")
+            prin("--------------------- Destroy context")
             egl.eglDestroyContext(display, context)
-            Thread.currentThread()
-            Thread.dumpStack()
-            System.exit(1)
+            if (context === eglContext) {
+                eglContext = null
+                eglDisplay = null
+            }
         }
 
         companion object {
@@ -352,7 +350,15 @@ class NINView(context: Context) : EXSurfaceView(context) {
             initEngine()
         }
 
-        override fun onSurfaceCreated(gl10: GL10, config: EGLConfig) {}
+        // A new EGL context, always followed by onSurfaceChanged. If the engine
+        // was running, everything it had made in the old one is lost and it can't
+        // make it again (it would draw nothing), so start a fresh engine.
+        override fun onSurfaceCreated(gl10: GL10, config: EGLConfig) {
+            if (NINLib.engineStage() == ENGINE_STOPPED || engineContext === ContextFactory.eglContext) return
+            Log.w(TAG, "OpenGL context lost; restarting the engine")
+            stopEngine()
+            SoftKeyboard.keyboard?.resendField()  // relayed once onSurfaceChanged has booted it
+        }
     }
 
     companion object {
@@ -408,6 +414,19 @@ class NINView(context: Context) : EXSurfaceView(context) {
         private fun initEngine() {
             val metrics = globalView.resources.displayMetrics
             init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
+            engineContext = ContextFactory.eglContext
+        }
+
+        // The EGL context the engine's GL objects live in (GL thread).
+        private var engineContext: EGLContext? = null
+        private const val ENGINE_STOPPED = 0  // NINLib.engineStage
+
+        /** Shuts the engine down; the next [initEngine] boots a fresh one. */
+        private fun stopEngine() {
+            NINLib.restartEngine()
+            SoftKeyboard.keyboard?.bootScreen?.let { screen -> screen.post { screen.watch() } }
+            engineFrozen = false
+            movementEventsQueue.clear()  // touches meant for the old engine's keys
         }
 
         /**
@@ -418,9 +437,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
          */
         fun restartEngine(): Long {
             val start = System.nanoTime()
-            NINLib.restartEngine()
-            SoftKeyboard.keyboard?.bootScreen?.let { screen -> screen.post { screen.watch() } }
-            engineFrozen = false
+            stopEngine()
             initEngine()  // boots the new engine
             surfaceChangedNanos = System.nanoTime()  // later tasks wait for it to settle
             SoftKeyboard.keyboard?.resendField()
