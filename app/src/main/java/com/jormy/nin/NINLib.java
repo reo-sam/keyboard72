@@ -73,10 +73,22 @@ public class NINLib {
     // (see FieldRules).
     public static native void setFieldTypes(int keyboardType, int returnKeyType);
 
+    // Keyboard 72: whether a tap on the globe key is for voice typing (see VoiceKey) and not
+    // the engine's, and, after a step, whether it was tapped, once each.
+    public static native void setVoiceKey(boolean on);
+
+    public static native boolean voiceKeyTapped();
+
+    // Keyboard 72: a message on the space bar for a moment, UTF-8.
+    public static native void showOnSpaceBar(byte[] text);
+
     // Keyboard 72 backups (launch page): the engine's own export text, and its importer.
     public static native byte[] backupExport(int kind);
 
     public static native int backupImport(byte[] text);
+
+    // The same without the engine's USE DATA question, for a full backup (see FullBackup).
+    public static native int backupRestore(byte[] text);
 
     // Keyboard 72 themes (launch page, see Themes): the engine's dark (0) and light (1)
     // theme as text, and which of the two to show.

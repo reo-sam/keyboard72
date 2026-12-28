@@ -31,8 +31,8 @@ Thanks for a great keyboard jormy!
 - Input field behavior directly exposed and customizable
 - Password manager suggestions (Bitwarden etc.) show up in the keyboard's top
   bar
-- Backup and restore for settings, shortcuts and learned words, using the same
-  format as the original Nintype, so backups go both ways
+- Backup and restore of everything in one file, or of settings, shortcuts or learned words in the
+  format of the original Nintype, so those go both ways
 - Variable haptics
 - Newer emoji and kaomoji fonts, so the emoji and kaomoji pickers don't have blank spots.
 - A separate button to restart the engine in the app without having to open the nintype menu, so that
@@ -121,6 +121,24 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   correction or a thumb. An old fault of the engine that learning from use would have made common
 - Less memory: the engine is packed in the APK and only the parts that run are unpacked, freed memory goes back to
   Android when the keyboard rests or is hidden, and the emulator keeps less about the code it translated
+
+### 72.0.10
+
+- Voice typing: a tap on the globe key can open another keyboard, such as a voice keyboard, chosen on the launch page.
+  Holding the globe, or sliding on it, opens its menu, and a small microphone marks it. It is off until a keyboard is
+  chosen, and the globe is then as it was
+- The space bar says "Saved", "Not saved" or "Removed" after the shortcut box closes, for letters, Expandify, pins and
+  space with a letter
+- Fixed: a tap near the right end of "set!" in the box for a shortcut's text could close it and lose the text, on an
+  unseen close button
+- Fixed: the keyboard closed when a key's only shortcut was deleted
+- Shift with the cursor inside a word switches that word's first letter between capital and small
+- One backup of everything: words with their pairs, settings, shortcuts, themes, saved themes and the launch page's
+  choices in one file, by hand or once a week. It brings the shortcuts back without a question and asks only about the
+  words. The weekly files of 72.0.6 to 72.0.9 still import and are left alone; the first new one is made when the
+  keyboard next rests
+- The manual has voice typing, paste and clipboard history on a key, shortcuts on space with a letter, the emoji row
+  and the joined backup
 
 ## Building
 

@@ -129,6 +129,7 @@ class TextSyncController {
         val bufferSize = queue.size
         if (bufferSize == 0) return
 
+        val before = listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)
         ic.beginBatchEdit()
         try {
             for (i in 0 until bufferSize) {
@@ -137,7 +138,9 @@ class TextSyncController {
                 processOperation(op, next, ic, editorInfo, dispatchEvent, handleSpecial)
             }
         } finally {
-            didProcessTextOps = true
+            // Android reports only what moved. With nothing to report, the next report
+            // would be about something else, such as a tap elsewhere in the text.
+            if (before != listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)) didProcessTextOps = true
             lastTextOpTimeMillis = System.currentTimeMillis()
             ic.endBatchEdit()
         }

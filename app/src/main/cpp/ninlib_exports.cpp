@@ -27,8 +27,11 @@
 #include "engine.h"
 #include "log.h"
 #include "see_through.h"
+#include "shortcut_note.h"
 #include "startup_profile.h"
 #include "themes.h"
+#include "voice_key.h"
+#include "word_caps.h"
 #include "word_use.h"
 
 namespace {
@@ -281,6 +284,8 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   nin::countUsedWords(*g_engine);
   double t0 = monotonicMs();
   e.call("step", {});
+  nin::finishWordCaps(*g_engine);
+  nin::showShortcutNote(*g_engine);
   double t1 = monotonicMs();
   // The first frames after init compile the drawing code (~0.2 s each); the
   // second one shows the whole keyboard.
@@ -400,6 +405,18 @@ JNIEXPORT jstring JNICALL Java_com_jormy_nin_NINLib_engineBusy(JNIEnv* env, jcla
 // Start-up progress (Stage above). No locks: polled from the UI thread.
 JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_engineStage(JNIEnv*, jclass) { return g_stage.load(); }
 
+// The globe key as the way to a voice keyboard (voice_key.h). Whether it is one: any
+// thread, no engine needed. Whether it was tapped, once each: on the GL thread after a step.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setVoiceKey(JNIEnv*, jclass, jboolean on) { nin::setVoiceKey(on); }
+
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_voiceKeyTapped(JNIEnv*, jclass) { return nin::takeVoiceKeyTap(); }
+
+// A message on the space bar, UTF-8. On the GL thread.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_showOnSpaceBar(JNIEnv* env, jclass cls, jbyteArray text) {
+  Entry e(env, cls);
+  nin::showOnSpaceBar(*g_engine, bytesOf(env, text), 3);
+}
+
 // The field's keyboard and return key types (not part of the original API):
 // the globals the engine's iOS host set, watched by Moopad::update.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setFieldTypes(JNIEnv* env, jclass cls, jint keyboardType,
@@ -425,6 +442,11 @@ JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupImport(JNIEnv* env, jclas
   std::string bytes(size_t(env->GetArrayLength(text)), '\0');
   env->GetByteArrayRegion(text, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
   return nin::importBackup(*g_engine, bytes);
+}
+
+JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupRestore(JNIEnv* env, jclass cls, jbyteArray text) {
+  Entry e(env, cls);
+  return nin::restoreBackup(*g_engine, bytesOf(env, text));
 }
 
 // Themes (not part of the original API); see themes.h. Slot: 0 dark, 1 light.
@@ -477,6 +499,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_onTouchEvent(JNIEnv* env, jclas
                                                              jfloat y, jfloat pressure, jfloat size, jlong ms) {
   Entry e(env, cls);
   maybeSync(e);
+  nin::steadyFinger(id, action == 0, x, y);
   double t0 = monotonicMs();
   e.call("onTouchEvent", {uint32_t(id), uint32_t(action), bits(x), bits(y), bits(pressure), bits(size),
                           uint32_t(uint64_t(ms)), uint32_t(uint64_t(ms) >> 32)});

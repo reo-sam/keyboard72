@@ -337,6 +337,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
                         while (true) engineTasks.poll()?.run() ?: break
                     }
                     step()
+                    if (NINLib.voiceKeyTapped()) SoftKeyboard.keyboard?.openVoiceKeyboard()
                     return
                 }
             }

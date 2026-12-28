@@ -20,6 +20,9 @@ The keyboard's engine (`src/main/jniLibs/armeabi/libgl2jni.so`) is a 32-bit ARM 
 | `startup_profile.{h,cpp}` | The list of engine code to compile ahead at the next start. |
 | `crash_note.{h,cpp}` | Leaves the reason, the engine's failed check and its function names in a file when the shim stops the app (`CrashReport.kt`). |
 | `backup.{h,cpp}` | Export and import through the engine's own backup code (launch page). |
+| `voice_key.{h,cpp}` | A tap on the globe key goes to the app, a hold or a slide opens the engine's menu (`VoiceKey.kt`). |
+| `shortcut_note.{h,cpp}` | "Saved" or "Not saved" on the space bar after the shortcut box, and the unseen close area of the text box. |
+| `word_caps.{h,cpp}` | Shift inside a word switches its first letter. |
 | `themes.{h,cpp}` | Reads, sets and edits the engine's light and dark themes, and tells it which to show (launch page, `Themes.kt`). |
 | `see_through.{h,cpp}` | Makes the background see-through and leaves the letters solid. |
 | `guest_string.h` | The engine's `std::string`, for `backup` and `themes`. |
@@ -62,6 +65,20 @@ Android's record of a crash (`ApplicationExitInfo`) can't see into the emulator,
 `backup.cpp` serves the launch page's export and import buttons. It calls the engine's own exporters (`Moopad::getSettingsExport`, `getWordExport`, `getReadableWordExport`, `SpaceCompleter::getShortcutsExport`) and hands file text to `ImportationModule::importText`, the path behind the engine's "import from clipboard". It also patches the two import prompts to open at a real point rather than `RoenGL::pagemid()`, whose page size is never set on Android.
 
 The engine's exports leave out the pairs of words it has learned (`appdata/emkeycache`). `backup.cpp` adds them after the engine's own text, under a header the engine skips, so older versions read the file too. On import it takes them off, and merges them once the user has accepted the engine's prompt: the larger count of the two, so that importing twice changes nothing.
+
+A full backup (`FullBackup.kt`) holds the engine's exports of settings, shortcuts and words as they are, the two themes and the app's own choices, each with its size and checksum. The app checks these first, since the engine stops on some damaged data. `restoreBackup` then reads the exports in without the engine's USE DATA question; the engine still asks before it starts on the words. Settings are replaced, shortcuts are added key by key.
+
+### Voice key
+
+The engine opens the globe's menu when a finger lands. While a voice keyboard is chosen, `voice_key.cpp` makes that wait for a hold or for a slide of 30 units in any direction, keeps the finger's place until then, so that a wobbling tap types nothing, and hands a plain tap to `SoftKeyboard.openVoiceKeyboard`. The mark is a second picture of the globe. When it is off none of this applies, and a tap action set in the engine's own Globe options stays in force.
+
+### Shortcut box
+
+The note is not a guess from the button: `shortcut_note.cpp` watches the box open and close, and compares the store (`SCDB`) with the action the engine was asked to set. The box for the text draws "set!" at its right end and had its close area over part of it, larger than the ✕ that shows. That area is gone, the ✕ works.
+
+### Shift inside a word
+
+The engine switches the first letter of a word only when it knows the word, which it doesn't for a cursor placed by a tap in the text. `word_caps.cpp` keeps the text around the cursor as the app reports it, and gives the engine the word for the length of one shift tap. Giving it for longer changed backspace and the flick up from the space bar.
 
 ### Learning from use
 
