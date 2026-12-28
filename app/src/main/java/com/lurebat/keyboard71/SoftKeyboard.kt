@@ -361,16 +361,33 @@ class SoftKeyboard : InputMethodService() {
 
     private fun sendMenuKey(ic: InputConnection, keyCode: Int, shift: Boolean) {
         // Android's text fields look at the shift key itself, others at what the arrow says of it.
-        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
-        fun send(action: Int, code: Int, meta: Int) = SystemClock.uptimeMillis().let {
-            ic.sendKeyEvent(KeyEvent(it, it, action, code, 0, meta, -1, 0, flags))
-        }
         val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
-        if (shift) send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, meta)
-        send(KeyEvent.ACTION_DOWN, keyCode, meta)
-        send(KeyEvent.ACTION_UP, keyCode, meta)
-        if (shift) send(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
+        if (shift) sendKey(ic, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, meta)
+        sendKey(ic, KeyEvent.ACTION_DOWN, keyCode, meta)
+        sendKey(ic, KeyEvent.ACTION_UP, keyCode, meta)
+        if (shift) sendKey(ic, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
         retellSoon()
+    }
+
+    /**
+     * Undo or redo, as Ctrl+Z or Ctrl+Shift+Z. Android's own command for it (android.R.id.undo) reaches only Android's
+     * own text fields, and nothing tells whether it did. The keys reach those, and browsers and Compose; sending
+     * both would undo twice. A terminal would take Ctrl+Z for "suspend the program", so it gets nothing.
+     */
+    private fun undo(ic: InputConnection, redo: Boolean) {
+        if (!hasOwnText) return
+        textSyncController.beforeAppCommand(ic, edits = true, ::doTextEvent)
+        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or
+            if (redo) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        sendKey(ic, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, meta)
+        sendKey(ic, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, meta)
+        retellSoon()
+    }
+
+    private fun sendKey(ic: InputConnection, action: Int, keyCode: Int, meta: Int) {
+        val now = SystemClock.uptimeMillis()
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        ic.sendKeyEvent(KeyEvent(now, now, action, keyCode, 0, meta, -1, 0, flags))
     }
 
     /** False for one that takes keys alone (a terminal). */
@@ -399,7 +416,9 @@ class SoftKeyboard : InputMethodService() {
                 keyDownUp(ic, code, modifiers, repeat, flags)
             }
 
-            'c' -> {
+            'c' -> if (parts[0].uppercase() in setOf("UNDO", "REDO")) {
+                undo(ic, redo = parts[0].uppercase() == "REDO")
+            } else {
                 val action = when (parts[0].uppercase()) {
                     "0", "CUT" -> android.R.id.cut
                     "1", "COPY" -> android.R.id.copy
@@ -408,18 +427,16 @@ class SoftKeyboard : InputMethodService() {
                     "4", "START_SELECT" -> android.R.id.startSelectingText
                     "5", "STOP_SELECT" -> android.R.id.stopSelectingText
                     "6", "SWITCH_KEYBOARD" -> android.R.id.switchInputMethod
-                    "UNDO" -> android.R.id.undo
-                    "REDO" -> android.R.id.redo
                     else -> parts[0].toIntOrNull() ?: 0
                 }
-                textSyncController.beforeAppCommand(ic, edits = action != android.R.id.selectAll)
+                textSyncController.beforeAppCommand(ic, edits = action != android.R.id.selectAll, ::doTextEvent)
                 ic.performContextMenuAction(action)
                 retellSoon()
             }
 
             // The engine's own enter key would go back to the letters.
             'm' -> if (rest == "e") {
-                textSyncController.beforeAppCommand(ic, edits = true)  // a word being typed stays
+                textSyncController.beforeAppCommand(ic, edits = true, ::doTextEvent)  // a word being typed stays
                 doTextOp(TextOp.Solidify("\n"))
             } else textSyncController.performMenuCommand(rest, ic, hasOwnText, ::doTextEvent) { key, shift ->
                 sendMenuKey(ic, key, shift)

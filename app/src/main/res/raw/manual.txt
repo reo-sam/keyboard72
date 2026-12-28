@@ -109,7 +109,7 @@ Tap "select", which lights up. Now the arrows select instead of moving. Then tap
 "Delete" removes the character after the cursor, and keeps going while you hold it. The key below it is the usual backspace, which works to the left of the cursor. With text selected, both remove what is selected.
 
 ## Undo and redo
-They ask the app you are in to undo or redo. Some apps cannot, and then nothing happens.
+They press Ctrl+Z, or Ctrl+Shift+Z for redo, in the app you are in. The app keeps the list of changes and decides how much one press takes back. An app without undo does nothing. Terminals get no undo, because Ctrl+Z stops a program there.
 
 ## The clipboard key
 It opens the clipboard history. That is off at first: tap "cliphoarder enabled" at the top of its list. It then keeps what you copy, passwords too.
@@ -209,6 +209,9 @@ In the shortcut box, tap MORE instead of "TEXT..". It lists actions such as past
 ## Delete, cut, copy, undo as shortcuts
 They are at the top of the list under MORE: editmenu opens the editing menu, delete removes the character after the cursor, and cut, copy, selectall, undo and redo do what they say. To put Delete on M, hold M and keep still until the pencil shows, let go, tap MORE, then "delete". From then on, hold M for a moment and let go to delete. A plain tap still types M.
 
+## Delete with a quick slide
+Holding a key takes a moment, a slide does not. Slide down from backspace, keep still until the pencil shows, let go, tap MORE, then "delete". From then on, a quick slide down from backspace deletes the character after the cursor. It no longer types the exclamation mark, which is still on the 123 page.
+
 ## Paste on V, clipboard history on B
 Hold V and keep still until the pencil shows, let go, tap MORE, then "paste". From then on, hold V for a moment and let go to paste. A plain tap still types V. For the history do the same on B, with "cliphoarder". The history is off at first: hold B, let go, and tap "cliphoarder enabled" at the top of its list. It then keeps what you copy, passwords too.
 
@@ -225,7 +228,7 @@ In this app, on the Shortcuts page, tap the one you mean. Change opens its box i
 It swaps the word you just typed for an emoji or for a text of your own. The keyboard also calls it emojify.
 Say you want ><((o) from the word fish. Type fish, then slide from X down to the space bar. A box opens: "expandify: fish". Slide up in it until you see "Custom..", tap that, then "TEXT..", enter ><((o), tap "set!" and YES. From now on, type fish and make the same slide, and ><((o) stands there instead.
 The whole word counts, not its first letter. The slide is the same for every word, and may start at C or F too. A long text works as well, such as a sentence for brb, but one line only.
-Look at the word in the top bar before you slide. If the keyboard corrected brb to another word, that other word is the one it looks up. The bird puts back what you tapped.
+Look at the word in the top bar before you slide. If the keyboard corrected brb to another word, that other word is the one it looks up. The bird puts back what you tapped. Two words joined without a space count as one word.
 
 ## Change or remove an Expandify text
 Type the word and make the slide, but keep your finger down at the end until a pencil shows, then let go. In the box, tap "Custom..". The red cross marked "delete" removes your text, and "TEXT.." sets another. The Shortcuts page in this app does it too, and lists all the words you have set.

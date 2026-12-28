@@ -159,6 +159,17 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - A `<{...}>` command no longer drops the word being typed when both reach the app at once, and the engine hears at
   once what a cut, a paste or an undo did to the text
 
+### 72.0.13
+
+- Fixed: a word deleted or replaced right after it was typed could stay in the top bar, joined to the next one
+  ("fishfish"), and Expandify then looked for that. Compose text fields show a change only once its batch has ended,
+  and the engine was told of the text before that. 72.0.9 to 72.0.12 had the fault
+- Fixed: a tap at the end of a word still being typed could put the word into the text a second time. The engine takes
+  text that ends in its own word for its own typing, so it is now told to let go of the word first
+- An app that reports changes late no longer makes the engine lose the word being typed
+- Undo and redo are sent as Ctrl+Z and Ctrl+Shift+Z. Android's own command reached only Android's own text fields
+- The manual says how to put delete on the quick slide down from backspace
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

@@ -14,6 +14,9 @@ enum class TextOpType {
 }
 
 sealed class TextOp {
+    /** Something to do, and no change of the text by itself. */
+    open val isCommand get() = false
+
     data class MuCommand(val command: String, val arg1: String? = null, val arg2: String? = null, val arg3: String? = null) : TextOp()
     object RequestSelection : TextOp()
     data class SetSelection(val start: Int, val end: Int, val fromStart: Boolean, val signal: Boolean) : TextOp() {
@@ -30,11 +33,13 @@ sealed class TextOp {
     data class MarkLiquid(val newString: String) : TextOp()
     data class Solidify(val newString: String) : TextOp() {
         /** "<{...}>": something to do, and no text. */
-        val isCommand get() = newString.startsWith("<{") && newString.endsWith("}>")
+        override val isCommand get() = newString.startsWith("<{") && newString.endsWith("}>")
     }
     /** Shift was tapped with the cursor inside a word: its first letter changes. */
     object SwitchCapital : TextOp()
-    data class Special(val args: String) : TextOp()
+    data class Special(val args: String) : TextOp() {
+        override val isCommand get() = true
+    }
 
     companion object {
         fun parse(type: TextOpType, intArg1: Int, intArg2: Int, boolArg1: Boolean, boolArg2: Boolean, stringArg1: String?, stringArg2: String?): TextOp {
