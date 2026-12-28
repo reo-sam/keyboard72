@@ -82,6 +82,15 @@ public class NINLib {
     // Keyboard 72: after a step, how often shift was tapped with the cursor inside a word.
     public static native int shiftTapsInWord();
 
+    // Keyboard 72: after a step, the commands "<{...}>" that the editing menu's held keys and
+    // shortcuts gave since the last one, null if none; that menu closed, if it is open; and
+    // whether moving the cursor selects, which it shows (see edit_menu.h).
+    public static native String editCommands();
+
+    public static native void closeEditMenu();
+
+    public static native void setSelecting(boolean on);
+
     // Keyboard 72: a message on the space bar for a moment, UTF-8.
     public static native void showOnSpaceBar(byte[] text);
 
@@ -92,6 +101,11 @@ public class NINLib {
 
     // The same without the engine's USE DATA question, for a full backup (see FullBackup).
     public static native int backupRestore(byte[] text);
+
+    // Keyboard 72's list of shortcuts (launch page, see Shortcuts): opens the engine's box for one, or removes it.
+    public static native boolean editShortcut(byte[] group, byte[] key);
+
+    public static native boolean removeShortcut(byte[] group, byte[] key);
 
     // Keyboard 72 themes (launch page, see Themes): the engine's dark (0) and light (1)
     // theme as text, and which of the two to show.

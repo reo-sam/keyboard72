@@ -125,6 +125,7 @@ class SoftKeyboard : InputMethodService() {
         NINView.checkTouches(hiding = true)
         CrashReport.setPlace(this, null)
         weeklyCopy.stop()
+        mainHandler.removeCallbacks(retell)
         mainHandler.removeCallbacks(trimHidden)
         mainHandler.postDelayed(trimHidden, TRIM_HIDDEN_MS)
     }
@@ -210,6 +211,7 @@ class SoftKeyboard : InputMethodService() {
         lastFieldChange = fieldChange
         // Android restarts the input view when dark mode changes, so this keeps up with it.
         doTextEvent(TextBoxEvent.Appearance(Themes.slot(this)))
+        if (!restarting) doTextEvent(TextBoxEvent.CloseEditing)
         doTextEvent(fieldChange)
 
         val initialBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attribute.getInitialTextBeforeCursor(1000, 0) else currentInputConnection?.getTextBeforeCursor(1000, 0)
@@ -220,6 +222,8 @@ class SoftKeyboard : InputMethodService() {
             initialBefore, initialSelected,
             currentInputConnection, ::doTextEvent
         )
+
+        showSelecting()
 
         mainHandler.removeCallbacks(surfaceCheck)
         mainHandler.postDelayed(surfaceCheck, SURFACE_CHECK_DELAY_MS)
@@ -238,6 +242,7 @@ class SoftKeyboard : InputMethodService() {
     fun resendField() = mainHandler.post {
         lastFieldChange?.let { doTextEvent(it) }
         textSyncController.onEngineRestart(currentInputConnection, ::doTextEvent)
+        showSelecting()
     }
 
     /** Shows the theme for now. An idle engine redraws only when it is told of the field again. */
@@ -297,6 +302,10 @@ class SoftKeyboard : InputMethodService() {
                         onChangeAppOrTextbox(event.packageName, event.field, event.mode)
                     }
 
+                    TextBoxEvent.CloseEditing -> NINLib.closeEditMenu()
+
+                    is TextBoxEvent.Selecting -> NINLib.setSelecting(event.on)
+
                     TextBoxEvent.Reset -> onExternalSelChange()
 
                     is TextBoxEvent.Selection -> onTextSelection(
@@ -330,7 +339,42 @@ class SoftKeyboard : InputMethodService() {
             ::doTextEvent,
             ::parseSpecialText
         )
+        showSelecting()
     }
+
+    // As the editing menu has it: whether moving the cursor selects.
+    private var selectingShown = false
+
+    private fun showSelecting() {
+        val selecting = textSyncController.selectionMode
+        if (selecting != selectingShown) doTextEvent(TextBoxEvent.Selecting(selecting))
+        selectingShown = selecting
+    }
+
+    /** What an app does with a command need not move the cursor, and then Android tells nothing of it. */
+    private val retell = Runnable { textSyncController.retell(currentInputConnection, ::doTextEvent) }
+
+    private fun retellSoon() {
+        mainHandler.removeCallbacks(retell)
+        mainHandler.postDelayed(retell, RETELL_MS)
+    }
+
+    private fun sendMenuKey(ic: InputConnection, keyCode: Int, shift: Boolean) {
+        // Android's text fields look at the shift key itself, others at what the arrow says of it.
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        fun send(action: Int, code: Int, meta: Int) = SystemClock.uptimeMillis().let {
+            ic.sendKeyEvent(KeyEvent(it, it, action, code, 0, meta, -1, 0, flags))
+        }
+        val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        if (shift) send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, meta)
+        send(KeyEvent.ACTION_DOWN, keyCode, meta)
+        send(KeyEvent.ACTION_UP, keyCode, meta)
+        if (shift) send(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
+        retellSoon()
+    }
+
+    /** False for one that takes keys alone (a terminal). */
+    private val hasOwnText get() = currentInputEditorInfo?.inputType != EditorInfo.TYPE_NULL
 
     private fun parseSpecialText(args: String) {
         val ic = currentInputConnection ?: return
@@ -355,8 +399,8 @@ class SoftKeyboard : InputMethodService() {
                 keyDownUp(ic, code, modifiers, repeat, flags)
             }
 
-            'c' -> ic.performContextMenuAction(
-                when (parts[0].uppercase()) {
+            'c' -> {
+                val action = when (parts[0].uppercase()) {
                     "0", "CUT" -> android.R.id.cut
                     "1", "COPY" -> android.R.id.copy
                     "2", "PASTE" -> android.R.id.paste
@@ -364,9 +408,26 @@ class SoftKeyboard : InputMethodService() {
                     "4", "START_SELECT" -> android.R.id.startSelectingText
                     "5", "STOP_SELECT" -> android.R.id.stopSelectingText
                     "6", "SWITCH_KEYBOARD" -> android.R.id.switchInputMethod
+                    "UNDO" -> android.R.id.undo
+                    "REDO" -> android.R.id.redo
                     else -> parts[0].toIntOrNull() ?: 0
                 }
-            )
+                textSyncController.beforeAppCommand(ic, edits = action != android.R.id.selectAll)
+                ic.performContextMenuAction(action)
+                retellSoon()
+            }
+
+            // The engine's own enter key would go back to the letters.
+            'm' -> if (rest == "e") {
+                textSyncController.beforeAppCommand(ic, edits = true)  // a word being typed stays
+                doTextOp(TextOp.Solidify("\n"))
+            } else textSyncController.performMenuCommand(rest, ic, hasOwnText, ::doTextEvent) { key, shift ->
+                sendMenuKey(ic, key, shift)
+            }
+
+            'd' -> textSyncController.deleteForward(ic, hasOwnText, ::doTextEvent) { key, shift ->
+                sendMenuKey(ic, key, shift)
+            }
 
             's' -> textSyncController.selectionMode = !textSyncController.selectionMode
 
@@ -384,6 +445,12 @@ class SoftKeyboard : InputMethodService() {
         private const val SURFACE_CHECK_DELAY_MS = 150L
         private const val MAX_SURFACE_RECOVERIES = 2
         private const val TRIM_HIDDEN_MS = 3000L
+        private const val RETELL_MS = 150L
+
+        private val COMMAND = Regex("<\\{.*?\\}>")
+
+        /** Commands for the text field that are not from a key's own text (NINLib.editCommands). */
+        fun doCommands(commands: String) = COMMAND.findAll(commands).forEach { doTextOp(TextOp.Solidify(it.value)) }
 
         var keyboard: SoftKeyboard? = null
         var ninView: NINView? = null

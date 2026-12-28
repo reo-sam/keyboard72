@@ -94,6 +94,29 @@ If you tap out a word and it gets changed, look for the bird at the right end of
 ## Find and replace
 Hold the space bar, then tap the magnifying glass.
 
+# Editing menu
+
+## Open it
+Slide right from the globe key, onto the space bar. Keys for cut, copy, paste, arrows and more take the place of the letters. They stay until you tap abc, at the bottom left. A word you were building stays as it is.
+
+## Move the cursor
+The four arrows go by one character or one line. The double arrows go by one word. Hold any of them to keep going.
+
+## Select, copy and paste
+Tap "select", which lights up. Now the arrows select instead of moving. Then tap cut or copy, move to where the text should go and tap paste. "All" selects everything. Select turns itself off once you cut, copy, paste, delete or type. To turn it off yourself, tap it again.
+
+## Delete and backspace
+"Delete" removes the character after the cursor, and keeps going while you hold it. The key below it is the usual backspace, which works to the left of the cursor. With text selected, both remove what is selected.
+
+## Undo and redo
+They ask the app you are in to undo or redo. Some apps cannot, and then nothing happens.
+
+## The clipboard key
+It opens the clipboard history. That is off at first: tap "cliphoarder enabled" at the top of its list. It then keeps what you copy, passwords too.
+
+## If a key does nothing
+The app decides what it does with cut, paste, undo and the up and down arrows. Most text boxes do all of it. A few, such as terminals or web pages with an editor of their own, leave some out.
+
 # Words it knows
 
 ## Teach it a word
@@ -183,14 +206,20 @@ Type the text first, then open the shortcut box as above. Your text stands at th
 ## A shortcut that does something
 In the shortcut box, tap MORE instead of "TEXT..". It lists actions such as pasting, copying the line, or typing the date or time. A tap on one saves it at once, without YES.
 
+## Delete, cut, copy, undo as shortcuts
+They are at the top of the list under MORE: editmenu opens the editing menu, delete removes the character after the cursor, and cut, copy, selectall, undo and redo do what they say. To put Delete on M, hold M and keep still until the pencil shows, let go, tap MORE, then "delete". From then on, hold M for a moment and let go to delete. A plain tap still types M.
+
 ## Paste on V, clipboard history on B
 Hold V and keep still until the pencil shows, let go, tap MORE, then "paste". From then on, hold V for a moment and let go to paste. A plain tap still types V. For the history do the same on B, with "cliphoarder". The history is off at first: hold B, let go, and tap "cliphoarder enabled" at the top of its list. It then keeps what you copy, passwords too.
 
 ## A shortcut on space and a letter
 Hold the space bar and tap Y, so that all keys show their symbols. Keep the space bar held, hold the letter you want until two pencils show, and let go of that letter. The shortcut box opens: "TEXT..", your text, "set!", YES. The tap on Y typed a 1, delete it. From then on, hold the space bar and tap that letter to type your text. The letter's symbol gives way to it.
 
-## Remove a shortcut
-Open its box again the same way and tap the red cross marked "delete".
+## See all your shortcuts
+In this app, tap "See your shortcuts" under Shortcuts. The page lists every text and action you have put on a key, a sign, the space bar or a word, and says how to use each one.
+
+## Change or remove a shortcut
+In this app, on the Shortcuts page, tap the one you mean. Change opens its box in the keyboard. Remove asks once more, then removes that one and no other. You can also open its box in the keyboard, the same way as you made it, and tap the red cross marked "delete".
 
 ## Expandify
 It swaps the word you just typed for an emoji or for a text of your own. The keyboard also calls it emojify.
@@ -199,7 +228,7 @@ The whole word counts, not its first letter. The slide is the same for every wor
 Look at the word in the top bar before you slide. If the keyboard corrected brb to another word, that other word is the one it looks up. The bird puts back what you tapped.
 
 ## Change or remove an Expandify text
-Type the word and make the slide, but keep your finger down at the end until a pencil shows, then let go. In the box, tap "Custom..". The red cross marked "delete" removes your text, and "TEXT.." sets another.
+Type the word and make the slide, but keep your finger down at the end until a pencil shows, then let go. In the box, tap "Custom..". The red cross marked "delete" removes your text, and "TEXT.." sets another. The Shortcuts page in this app does it too, and lists all the words you have set.
 
 ## Expandify opens a help box
 You made the slide with no word before the cursor. Type the word first.
@@ -222,7 +251,7 @@ Hold the space bar, tap C, then CLIPS. It is off until you turn on "cliphoarder"
 {app} does not listen itself. A tap on the globe key opens another keyboard that does, one you installed and switched on in Android's settings. In this app, under Voice typing, tap its name. A small microphone on the globe shows that it is on.
 
 ## Use it
-Tap the globe, speak, and come back with the other keyboard's own keyboard or back button. Hold the globe for emoji, kaomoji and the rest, or slide on it. A word you were building stays as it is.
+Tap the globe, speak, and come back with the other keyboard's own keyboard or back button. Hold the globe for emoji, kaomoji and the rest, or slide up on it. A slide to the right opens the editing menu. A word you were building stays as it is.
 
 ## It does not open
 If the space bar says that the keyboard is not switched on, it was removed or turned off in Android's settings. Switch it on there, or choose another one in this app.
@@ -301,6 +330,7 @@ Backup and restore: see "Looking after it".
 Themes: see "Make it yours".
 Extras and Input fields: see below.
 Voice typing: see the part of that name.
+Shortcuts: all you have made, see "Your own shortcuts".
 Crash report: see "It closed or froze".
 
 ## Extras

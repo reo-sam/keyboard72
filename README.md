@@ -147,6 +147,18 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
   from the text field at that moment, and nothing outside its first part is touched. 72.0.9 had the fault as well
 - The manual explains Expandify under its own name, with how to change and remove an entry
 
+### 72.0.12
+
+- An editing menu: slide right from the globe key for cut, copy, paste, the clipboard history, select, select all,
+  arrows by character, word and line, delete to the right, undo and redo. The arrows and delete repeat while held. It
+  stays open until abc. The board is the engine's own kind (`assets/calc.syskeylayout`, which nothing used)
+- New actions for shortcuts, under MORE: editmenu, delete, cut, copy, selectall, undo and redo
+- With voice typing off, the globe's menu opens after a short hold, as it does with voice typing on, and not at the
+  first touch. The slide to the right needs that moment
+- A page that lists all shortcuts and Expandify texts, says how each is used, and changes or removes one
+- A `<{...}>` command no longer drops the word being typed when both reach the app at once, and the engine hears at
+  once what a cut, a paste or an undo did to the text
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

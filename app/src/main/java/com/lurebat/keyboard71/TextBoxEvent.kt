@@ -31,6 +31,12 @@ sealed class TextBoxEvent {
     /** The one of the engine's two themes to show (see Themes). */
     data class Appearance(val slot: Themes.Slot) : TextBoxEvent()
 
+    /** Another text field: the editing menu gives way to the letters. */
+    object CloseEditing : TextBoxEvent()
+
+    /** Whether moving the cursor selects, for the editing menu to show. */
+    data class Selecting(val on: Boolean) : TextBoxEvent()
+
     companion object {
         fun fromType(type: TextEventType, vararg args: String?): TextBoxEvent {
             return when (type) {

@@ -8,6 +8,7 @@
 #include "jni_sync_bypass.h"
 #include "memory_query.h"
 #include "shortcut_note.h"
+#include "edit_menu.h"
 #include "voice_key.h"
 #include "word_caps.h"
 #include "word_use.h"
@@ -64,6 +65,7 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   for (std::string& name : wordUseSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : wordCapsSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : voiceKeySymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : editMenuSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : shortcutNoteSymbols()) hooked.push_back(std::move(name));
   guest_.loadElf(std::move(packed), hooked);
   guest_.watchAssertions();
@@ -87,6 +89,7 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   installWordCaps(*this);
   installShortcutNote(*this);
   installVoiceKey(*this);
+  installEditMenu(*this);
   if (platform_.before_constructors) platform_.before_constructors();
   guest_.runConstructors();
   NIN_LOGI("engine constructors done");

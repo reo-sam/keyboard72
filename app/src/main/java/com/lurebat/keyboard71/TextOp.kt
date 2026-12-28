@@ -28,7 +28,10 @@ sealed class TextOp {
     data class BackspaceReplacement(val backIndexFromCursorBytes: Int, val oldString: String, val newString: String) : TextOp()
     data class BackspaceModed(val mode: String) : TextOp()
     data class MarkLiquid(val newString: String) : TextOp()
-    data class Solidify(val newString: String) : TextOp()
+    data class Solidify(val newString: String) : TextOp() {
+        /** "<{...}>": something to do, and no text. */
+        val isCommand get() = newString.startsWith("<{") && newString.endsWith("}>")
+    }
     /** Shift was tapped with the cursor inside a word: its first letter changes. */
     object SwitchCapital : TextOp()
     data class Special(val args: String) : TextOp()

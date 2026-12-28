@@ -20,8 +20,9 @@ constexpr uint32_t kHookStubs = kStubs + 0xa300;  // past those of shortcut_note
 
 // Moopad::maybeRetireSlidingMootouch opens the globe's menu once the key has been held
 // still for .34 s, whatever the options. (As it comes, the menu is open before that, from
-// the moment of touching the key: maybeLaunchMenu.) A slide off the key opens it too,
-// which would otherwise type a letter.
+// the moment of touching the key: maybeLaunchMenu. That one waits here, for a tap that is
+// not for the menu, and for a slide to the right, which opens the editing menu.) A slide
+// off the key in another direction opens it too, which would otherwise type a letter.
 constexpr uint32_t kHeldStill = 0x00684bec;            // bl Mootouch::isStationaryHolding(float), a Mootouch in r0
 constexpr uint32_t kIsStationaryHolding = 0x003cff30;  // its entry in the import table
 constexpr uint32_t kTouchStart = 0x128, kTouchNow = 0x130;  // in Mootouch: points
@@ -38,10 +39,12 @@ struct {
   float x = 0, y = 0;
   int32_t onGlobe = -1;
   float startX = 0, startY = 0;
+  bool menuOpens = false;  // it was held: from now on it chooses in the menu
 } g_finger;
 
 std::atomic<bool> g_on{false};
 bool g_tapped = false;
+bool g_leaving = false;  // the finger's end is told to the engine, and it was no tap
 uint32_t g_tap, g_landing;
 uint32_t g_globe = 0;  // an AutoVTex with the microphone
 
@@ -66,7 +69,7 @@ std::vector<std::string> voiceKeySymbols() { return {kTap, kLanding}; }
 
 bool installVoiceKey(Engine& e) {
   Guest& g = e.guest();
-  g_tapped = false;
+  g_tapped = g_leaving = false;
   g_globe = 0;
   g_tap = g.symbol(kTap);
   g_landing = g.symbol(kLanding);
@@ -80,23 +83,24 @@ bool installVoiceKey(Engine& e) {
     for (int i = 0; i < 4; i++) args[i] = guest.reg(i);
     const uint32_t lr = guest.reg(kLR);
     const uint32_t originals[] = {g_tap, g_landing, kImageBase + kIsStationaryHolding, kImageBase + kPicturePointer};
+    const bool voice = g_on.load(std::memory_order_relaxed);
     uint32_t next = originals[index];
-    if (g_on.load(std::memory_order_relaxed)) {
-      if (index == 0) {
-        g_tapped = true;
-        next = lr;
-      } else if (index == 1 && readString(guest, guest.r32(args[2])) == "langer") {
-        g_finger.onGlobe = g_finger.last;
-        g_finger.startX = g_finger.x;
-        g_finger.startY = g_finger.y;
-        args[0] = 0;  // no menu yet
-        next = lr;
-      } else if (index == 2 && slidAway(guest, args[0])) {
-        args[0] = 1;
-        next = lr;
-      } else if (index == 3) {
-        args[0] = globePicture(e);
-      }
+    if (index == 0) {
+      g_tapped = voice && !g_leaving;
+      next = lr;
+    } else if (index == 1 && readString(guest, guest.r32(args[2])) == "langer") {
+      g_finger.onGlobe = g_finger.last;
+      g_finger.startX = g_finger.x;
+      g_finger.startY = g_finger.y;
+      g_finger.menuOpens = false;
+      args[0] = 0;  // no menu yet
+      next = lr;
+    } else if (index == 2) {
+      args[0] = slidAway(guest, args[0]) || (guest.call(next, {args[0], args[1]}) & 0xff);
+      if (args[0]) g_finger.menuOpens = true;
+      next = lr;
+    } else if (index == 3 && voice) {
+      args[0] = globePicture(e);
     }
     for (int i = 0; i < 4; i++) guest.setReg(i, args[i]);
     guest.setReg(kLR, lr);
@@ -112,17 +116,27 @@ bool installVoiceKey(Engine& e) {
 
 void setVoiceKey(bool on) { g_on = on; }
 
-void steadyFinger(int32_t id, bool down, float& x, float& y) {
+bool steadyFinger(int32_t id, bool down, float& x, float& y) {
   if (down) {
     g_finger.last = id;
     g_finger.x = x;
     g_finger.y = y;
     if (id == g_finger.onGlobe) g_finger.onGlobe = -1;
-  } else if (id == g_finger.onGlobe) {
-    if (std::hypot(x - g_finger.startX, y - g_finger.startY) > kSlide) g_finger.onGlobe = -1;
-    else x = g_finger.startX, y = g_finger.startY;
+    return false;
   }
+  if (id != g_finger.onGlobe) return false;
+  const float right = x - g_finger.startX, down_ = y - g_finger.startY;
+  if (std::hypot(right, down_) > kSlide) {
+    g_finger.onGlobe = -1;
+    if (g_finger.menuOpens || right < std::fabs(down_)) return false;
+    x = g_finger.startX, y = g_finger.startY;
+    return true;
+  }
+  x = g_finger.startX, y = g_finger.startY;
+  return false;
 }
+
+void leaveGlobe(bool leaving) { g_leaving = leaving; }
 
 bool takeVoiceKeyTap() {
   const bool tapped = g_tapped;

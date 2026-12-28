@@ -484,7 +484,7 @@ private fun ThanksSheet(number: String) {
 
 class NINActivity : ComponentActivity() {
 
-    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, CRASHES }
+    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, SHORTCUTS, CRASHES }
 
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
@@ -527,7 +527,7 @@ class NINActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Draft.paper, surface = Draft.paper)) {
                 val tryFocus = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                // The manual, the input fields, the themes and the crash report are pages of their own; Back returns.
+                // The manual, the input fields, the themes, the shortcuts and the crash report are pages of their own; Back returns.
                 var page by rememberSaveable { mutableStateOf(Page.MAIN) }
                 BackHandler(enabled = page != Page.MAIN) { page = Page.MAIN }
                 val mainScroll = rememberScrollState()
@@ -552,8 +552,9 @@ class NINActivity : ComponentActivity() {
                             when (page) {
                                 Page.MANUAL -> ManualPage("03", back)
                                 Page.THEMES -> ThemesPage("05", tryFocus, openKeyboard, back)
-                                Page.FIELDS -> FieldsPage("08", back)
-                                else -> CrashPage("09", back)
+                                Page.SHORTCUTS -> ShortcutsPage("08", tryFocus, openKeyboard, back)
+                                Page.FIELDS -> FieldsPage("09", back)
+                                else -> CrashPage("10", back)
                             }
                         }
                     } else Column(
@@ -588,11 +589,13 @@ class NINActivity : ComponentActivity() {
 
                         VoiceSheet("07", keyboards)
 
-                        FieldSheet("08") { page = Page.FIELDS }
+                        ShortcutsSheet("08") { page = Page.SHORTCUTS }
 
-                        CrashSheet("09") { page = Page.CRASHES }
+                        FieldSheet("09") { page = Page.FIELDS }
 
-                        ThanksSheet("10")
+                        CrashSheet("10") { page = Page.CRASHES }
+
+                        ThanksSheet("11")
                     }
                 }
             }
