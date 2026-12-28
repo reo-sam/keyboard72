@@ -7,6 +7,9 @@
 #include "diag_bypass.h"
 #include "jni_sync_bypass.h"
 #include "memory_query.h"
+#include "shortcut_note.h"
+#include "voice_key.h"
+#include "word_caps.h"
 #include "word_use.h"
 #include "backup.h"
 #include "emoji.h"
@@ -59,6 +62,9 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   if (emoji)
     for (std::string& name : emojiHookSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : wordUseSymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : wordCapsSymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : voiceKeySymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : shortcutNoteSymbols()) hooked.push_back(std::move(name));
   guest_.loadElf(std::move(packed), hooked);
   guest_.watchAssertions();
   if (diagnosticBypassRequested()) installDiagnosticBypass(guest_, image);
@@ -78,6 +84,9 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   installJni(*this);
   if (emoji) installEmoji(*this);
   installWordUse(*this);
+  installWordCaps(*this);
+  installShortcutNote(*this);
+  installVoiceKey(*this);
   if (platform_.before_constructors) platform_.before_constructors();
   guest_.runConstructors();
   NIN_LOGI("engine constructors done");

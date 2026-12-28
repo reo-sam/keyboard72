@@ -53,6 +53,9 @@ Flick right from 123. Type a sum such as 1+2 and the answer shows in the top bar
 ## Capitals
 Tap shift once for one capital. Tap it twice for all capitals.
 
+## Capital in a word you already typed
+Put the cursor inside the word and tap shift. Its first letter switches between capital and small, and the rest stays. At the start of a word, or between words, shift works as usual. If you got there by sliding along the space bar, the shift key shows a diamond.
+
 ## Accents
 Hold a letter for a moment, slide to the accent you want and let go.
 
@@ -123,7 +126,7 @@ They show how much the keyboard favors the word: more dots, more likely.
 Hold the globe key, slide up to "emoji" and let go. The clock at the bottom shows the ones you used last. Hold an emoji for its skin tones.
 
 ## Turn a word into an emoji
-Type a word such as "pizza" and slide down from X. Choose an emoji, or tap "Custom.." to set your own replacement.
+Type a word such as "pizza", then slide from X down to the space bar and choose an emoji. The keyboard calls this Expandify, and it can put in your own text too: see "Expandify" under "Your own shortcuts".
 
 ## Kaomoji
 Hold the globe key and slide to "kaomoji" for faces made of letters.
@@ -163,7 +166,10 @@ Hold the space bar, tap the paw, then WPM. Your words per minute show on the spa
 Hold the space bar, tap C, then SAVED. Tap an empty line, tap "TEXT..", enter your text, then tap "set!" and YES. Next time, one tap on it types it.
 
 ## Put your own text on a letter
-Hold a letter, slide to one of the signs that pop up and keep still until a pencil shows. Let go, tap "TEXT.." and enter what it should type. An email address on E is a good first one. The pin is an empty place, so nothing is lost there.
+Hold a letter, slide to one of the signs that pop up and keep still until a pencil shows. Let go, tap "TEXT..", enter what it should type and tap "set!". Then tap YES: until you do, nothing is saved. An email address on E is a good first one. The pin is an empty place, so nothing is lost there. To type it later, hold the letter, slide to that place and let go.
+
+## Saved or Not saved
+When the shortcut box closes, the space bar tells you which it was: Saved, Not saved, or Removed. Not saved comes when you leave the box, or its last question, without YES.
 
 ## Put your own text on a symbol key
 Hold a key on the 123 page and do the same as on a letter.
@@ -175,22 +181,54 @@ Slide down from a key such as V, M or backspace and wait. Its signs show. Keep s
 Type the text first, then open the shortcut box as above. Your text stands at the top of the box: press and hold it to save it.
 
 ## A shortcut that does something
-In the shortcut box, tap MORE instead of "TEXT..". It lists actions such as pasting, copying the line, or typing the date or time.
+In the shortcut box, tap MORE instead of "TEXT..". It lists actions such as pasting, copying the line, or typing the date or time. A tap on one saves it at once, without YES.
+
+## Paste on V, clipboard history on B
+Hold V and keep still until the pencil shows, let go, tap MORE, then "paste". From then on, hold V for a moment and let go to paste. A plain tap still types V. For the history do the same on B, with "cliphoarder". The history is off at first: hold B, let go, and tap "cliphoarder enabled" at the top of its list. It then keeps what you copy, passwords too.
+
+## A shortcut on space and a letter
+Hold the space bar and tap Y, so that all keys show their symbols. Keep the space bar held, hold the letter you want until two pencils show, and let go of that letter. The shortcut box opens: "TEXT..", your text, "set!", YES. The tap on Y typed a 1, delete it. From then on, hold the space bar and tap that letter to type your text. The letter's symbol gives way to it.
 
 ## Remove a shortcut
 Open its box again the same way and tap the red cross marked "delete".
 
-## Swap a short word for a long text
-Type the short word and slide down from X. Tap "Custom..", then "TEXT..", and enter the long text. From then on, sliding down from X after that word swaps it. One line only.
+## Expandify
+It swaps the word you just typed for an emoji or for a text of your own. The keyboard also calls it emojify.
+Say you want ><((o) from the word fish. Type fish, then slide from X down to the space bar. A box opens: "expandify: fish". Slide up in it until you see "Custom..", tap that, then "TEXT..", enter ><((o), tap "set!" and YES. From now on, type fish and make the same slide, and ><((o) stands there instead.
+The whole word counts, not its first letter. The slide is the same for every word, and may start at C or F too. A long text works as well, such as a sentence for brb, but one line only.
+Look at the word in the top bar before you slide. If the keyboard corrected brb to another word, that other word is the one it looks up. The bird puts back what you tapped.
+
+## Change or remove an Expandify text
+Type the word and make the slide, but keep your finger down at the end until a pencil shows, then let go. In the box, tap "Custom..". The red cross marked "delete" removes your text, and "TEXT.." sets another.
+
+## Expandify opens a help box
+You made the slide with no word before the cursor. Type the word first.
 
 ## Shortcuts on the empty top bar
 In the option search, look for "pin" and turn on "topbar pin shortcuts". While the text field is empty, the top bar shows three pins. Hold one, tap "main shortcut" and set it in the shortcut box. After that a tap on the pin types it.
 
 ## Another job for the top left button
-Gear, MORE, Topleft. It can open the emoji, or put a row of numbers in the top bar.
+Gear, MORE, Topleft. It can open the emoji, or put a row of numbers in the top bar. The menu is then still under the space bar: hold it.
+
+## A row of emoji on top
+Gear, MORE, Topleft, "show emoji toprow". The button at the top left becomes a cat. Tap it and six emoji cover the top bar, one tap types one, and the cross puts the top bar back. To change one, type the new emoji alone in an empty box. Then hold the old one in the row, slide to the pencil beside it and let go. In the box that opens, press and hold the blue button with your emoji.
 
 ## Clipboard history
 Hold the space bar, tap C, then CLIPS. It is off until you turn on "cliphoarder". Anything you copy then stays in that list, so think twice if you copy passwords.
+
+# Voice typing
+
+## Set it up
+{app} does not listen itself. A tap on the globe key opens another keyboard that does, one you installed and switched on in Android's settings. In this app, under Voice typing, tap its name. A small microphone on the globe shows that it is on.
+
+## Use it
+Tap the globe, speak, and come back with the other keyboard's own keyboard or back button. Hold the globe for emoji, kaomoji and the rest, or slide on it. A word you were building stays as it is.
+
+## It does not open
+If the space bar says that the keyboard is not switched on, it was removed or turned off in Android's settings. Switch it on there, or choose another one in this app.
+
+## Back to the plain globe
+In this app, under Voice typing, choose Off. The globe then works and looks as before.
 
 # Modes
 
@@ -239,7 +277,7 @@ In this app, on the Themes page, slide Background to the left. The background an
 In this app, on the Themes page, tap "Light and dark". The keyboard then changes along with Android's dark mode. Choose one theme for light mode and one for dark mode.
 
 ## Keep your themes safe
-In this app, on the Themes page, tap Export under "All your themes in a file". Import brings them back. The Settings export under Backup and restore does not hold them.
+They are part of "Everything" under Backup and restore, and of the weekly backup. For a file with only your themes, tap Export under "All your themes in a file" on the Themes page. Import there brings them back.
 
 ## The keyboard's own theme editor
 Gear, then THEMES, then the pencil. It has many more options, such as fonts and effects. To save there, tap "manage", then "unnamed theme", type a name and tap "set!". Then open "manage" again and tap "Save as" with your name. Later, find it under "view saved themes", where holding it deletes it. To have it in this app too, open the Themes page here and save it under a name.
@@ -262,6 +300,7 @@ Test: a box to try the keyboard in.
 Backup and restore: see "Looking after it".
 Themes: see "Make it yours".
 Extras and Input fields: see below.
+Voice typing: see the part of that name.
 Crash report: see "It closed or froze".
 
 ## Extras
@@ -302,22 +341,25 @@ For boxes where the app asks keyboards not to learn, as private browser tabs do.
 ## Reset defaults
 At the bottom of Input fields. It puts all these lines back as they came and touches nothing else. Lines you changed are orange.
 
-## Not in the backups
-Haptics and Input fields stay through an update, but no export holds them. After a new install, set them again. Themes you saved have a file of their own: see "Keep your themes safe".
+## In the backup too
+Haptics, Input fields, Voice typing, your theme and Your themes are part of "Everything" under Backup and restore, not of the Settings file.
 
 # Looking after it
 
 ## Back up
-In this app, Backup and restore. Export Settings, Shortcuts and Words, one file each. Do this now and then, and before every update.
+In this app, Backup and restore, choose Everything and tap Export. One file then holds your words, settings, shortcuts, themes and the choices on this app's page. Do this before every update. Settings, Shortcuts and Words beside it make a file of that one kind.
 
-## Weekly copy of your words
-In this app, Backup and restore, tap "Choose a folder" once. The first copy is made at once, then one a week, while the keyboard is open and you are not typing. The newest four stay, older ones are removed. Android does not allow the Download folder itself, so make a folder inside it or in Documents. The files hold words you have typed, such as names, and which words you corrected after which, so do not pick a shared folder.
+## Weekly backup
+In this app, Backup and restore, tap "Choose a folder" once. The first backup is made at once, then one a week, while the keyboard is open and you are not typing. Each is the same file as Everything. The newest four stay, older ones are removed. Android does not allow the Download folder itself, so make a folder inside it or in Documents. The files hold words you have typed, such as names, which words you corrected after which, and the texts of your shortcuts, so do not pick a shared folder.
 
-## Bring back a weekly copy
-Tap Import and pick a file whose name starts with "words-weekly", then USE DATA and START IMPORTATION in the keyboard. Its words are added, and words the keyboard learned since stay.
+## Bring everything back
+Tap Import and pick the file. The name of a weekly one starts with "backup-weekly". The page says what is in it: tap "Bring it back". When the keyboard asks about the words, tap START IMPORTATION and keep it open until it says it is complete. Settings, theme and this page's choices become those of the backup. Words, shortcuts and saved themes are added to yours, and a key with a shortcut in both gets the backup's.
 
-## Restore
-Choose the kind, tap Import and pick the file. The keyboard then asks: USE DATA brings it in, CANCEL changes nothing. Backups from the first Nintype and from Keyboard 71 work too.
+## Older weekly files
+Those whose names start with "words-weekly" hold words only. They are never removed, and Import still takes them: USE DATA, then START IMPORTATION.
+
+## Restore one kind
+Tap Import and pick a file of settings, shortcuts or words. The keyboard then asks: USE DATA brings it in, CANCEL changes nothing. Backups from the first Nintype and from Keyboard 71 work too.
 
 ## Update
 Open the new APK and tap Update. Your words and settings stay. Never uninstall first, that erases them. If Android offers no Update, stop and keep the app you have.

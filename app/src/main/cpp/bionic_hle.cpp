@@ -386,9 +386,12 @@ uint8_t ctypeFlags(int c) {
 }
 
 uint32_t Bionic::mmapGuest(uint32_t length, uint32_t prot, uint32_t flags, int fd, uint32_t offset) {
-  const uint32_t size = (length + kRegionAlign - 1) & ~(kRegionAlign - 1);
+  // A file of no bytes can't be mapped, and the engine stops the app over that. It did
+  // whenever the only shortcut on a key was deleted. It gets a blank page instead.
+  const bool nothing = length == 0;
+  const uint32_t size = nothing ? kRegionAlign : (length + kRegionAlign - 1) & ~(kRegionAlign - 1);
   const uint32_t addr = takeMapRange(size);
-  const bool anonymous = (flags & 0x20) || fd < 0;
+  const bool anonymous = (flags & 0x20) || fd < 0 || nothing;
   if (!anonymous) {
     const long page = sysconf(_SC_PAGESIZE);
     if (offset % uint32_t(page) == 0) {

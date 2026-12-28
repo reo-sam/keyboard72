@@ -169,6 +169,50 @@ void mergePairs(Engine& e, uint32_t m, std::vector<Pair>& pairs) {
   if (pairs.empty()) NIN_LOGI("backup import: learned word pairs are in");
 }
 
+// Takes the learned pairs off a words export and keeps them until the words are accepted.
+std::string withoutPairs(const std::string& file) {
+  std::string text = file;
+  g_pendingPairs = splitPairs(text);
+  // An export has each first word's pairs together; keep it so whatever the file's order.
+  std::stable_sort(g_pendingPairs.begin(), g_pendingPairs.end(), [](const Pair& a, const Pair& b) { return a.first > b.first; });
+  g_pairsAccepted = false;
+  return text;
+}
+
+// An export is "(#(#(#(MAGlCIAN:<n>:<time>)#)#)#)", n lines "(#(#(#(<i>:<hex>)#)#)#)"
+// numbered from 0, and a last line like the first. Returns the bytes the lines
+// hold, empty if one is missing or damaged.
+std::string exportPayload(const std::string& text) {
+  static const std::string kBegin = "(#(#(#(", kEnd = ")#)#)#)", kFirst = "MAGlCIAN:";
+  std::string count, bytes, hex;
+  int next = 0;
+  for (size_t at = text.find(kBegin); at != std::string::npos; at = text.find(kBegin, at)) {
+    at += kBegin.size();
+    const size_t colon = text.find(':', at), end = text.find(kEnd, at);
+    if (colon == std::string::npos || end == std::string::npos || colon > end) return {};
+    if (count.empty()) {
+      if (text.compare(at, kFirst.size(), kFirst) != 0) return {};
+      count = text.substr(colon + 1, text.find(':', colon + 1) - colon - 1);
+    } else if (count == std::to_string(next)) {
+      break;  // the last line
+    } else {
+      if (text.compare(at, colon - at, std::to_string(next++)) != 0) return {};
+      hex.append(text, colon + 1, end - colon - 1);
+    }
+    at = end;
+  }
+  if (count != std::to_string(next) || hex.size() % 2) return {};
+  const auto digit = [](char c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+  };
+  for (size_t i = 0; i < hex.size(); i += 2) {
+    const int high = digit(hex[i]), low = digit(hex[i + 1]);
+    if (high < 0 || low < 0) return {};
+    bytes += char(high * 16 + low);
+  }
+  return bytes;
+}
+
 }  // namespace
 
 bool installBackupPrompts(Guest& g, const EngineImage& image) {
@@ -204,11 +248,7 @@ bool exportBackup(Engine& e, int kind, std::string& out) {
 }
 
 int importBackup(Engine& e, const std::string& file) {
-  std::string text = file;
-  g_pendingPairs = splitPairs(text);
-  // An export has each first word's pairs together; keep it so whatever the file's order.
-  std::stable_sort(g_pendingPairs.begin(), g_pendingPairs.end(), [](const Pair& a, const Pair& b) { return a.first > b.first; });
-  g_pairsAccepted = false;
+  const std::string text = withoutPairs(file);
   Guest& g = e.guest();
   const uint32_t m = moopad(g);
   if (!m) return -1;
@@ -226,6 +266,41 @@ int importBackup(Engine& e, const std::string& file) {
   if (!result) g_pendingPairs.clear();
   NIN_LOGI("backup import: %s (%zu bytes)", result ? "handed to the engine" : "not an export", text.size());
   return result;
+}
+
+int restoreBackup(Engine& e, const std::string& file) {
+  Guest& g = e.guest();
+  const uint32_t m = moopad(g);
+  if (!m) return -1;
+  const std::string payload = exportPayload(file.substr(0, file.find(kPairsHeader)));
+  if (payload.empty()) return 0;
+  // Emkey::OpenAccessBypass: the export's type at 0, its date, its data at 12. The engine
+  // only makes these on its stack; this one is never freed (under 100 bytes and two strings
+  // a restore).
+  const uint32_t box = g.malloc(128);
+  const GuestString bytes(g, payload);
+  e.callExport("_ZN5Emkey16OpenAccessBypassC1Ev", {box});
+  if (!(e.callExport("_ZN5Emkey16OpenAccessBypass10loadBinaryERKSs", {box, bytes.address()}) & 0xff)) return 0;
+  const std::string type = readString(g, g.r32(box));
+  const uint32_t data = box + 12;
+  if (type == "settings") {
+    e.callExport("_ZN5Emkey6Moopad20importSettingsExportERKSs", {m, data});
+  } else if (type == "spacecomp") {
+    e.callExport("_ZN5Emkey14SpaceCompleter15importShortcutsERKSs", {m + kSpaceCompleter, data});
+  } else if (type == "words") {
+    withoutPairs(file);
+    const uint32_t view = g.malloc(64), words = g.malloc(4);  // Shing::StringR, std::string
+    e.callExport("_ZN5Shing7StringRC1ERKSs", {view, data});
+    e.callExport("_ZN5Shing19lzdecompress_stringERKNS_7StringRE", {words, view});
+    e.callExport("_ZN5Emkey7LangEnv26importBinarizedCustomWordsERKSs", {m + kLangEnv, words});
+    releaseString(g, g.r32(words));
+    g.free(words);
+    g.free(view);
+  } else {
+    return 0;
+  }
+  NIN_LOGI("backup restored: %s (%zu bytes)", type.c_str(), payload.size());
+  return 1;
 }
 
 void finishImport(Engine& e) {

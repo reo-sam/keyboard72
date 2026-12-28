@@ -21,6 +21,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import com.jormy.nin.NINLib
@@ -83,8 +84,36 @@ class SoftKeyboard : InputMethodService() {
         // Field behavior from the launch page, kept current while the keyboard runs.
         FieldRules.current = runBlocking { FieldRules.flow(this@SoftKeyboard).first() }
         rulesScope.launch { FieldRules.flow(this@SoftKeyboard).collect { FieldRules.current = it } }
+        setVoiceKeyboard(runBlocking { VoiceKey.flow(this@SoftKeyboard).first() })
+        rulesScope.launch { VoiceKey.flow(this@SoftKeyboard).collect { setVoiceKeyboard(it) } }
         WeeklyCopy.load(this)
         runBlocking { Themes.load(this@SoftKeyboard) }
+    }
+
+    // Where a tap on the globe key goes, null if nowhere of ours (see VoiceKey).
+    private var voiceKeyboard: VoiceKey.Keyboard? = null
+
+    private fun setVoiceKeyboard(keyboard: VoiceKey.Keyboard?) {
+        val changed = (voiceKeyboard == null) != (keyboard == null)
+        voiceKeyboard = keyboard
+        NINLib.setVoiceKey(keyboard != null)
+        if (changed && isInputViewShown) resendField()  // an idle engine redraws the key only then
+    }
+
+    /** The globe key was tapped. Any thread. */
+    fun openVoiceKeyboard() = mainHandler.post {
+        val voice = voiceKeyboard ?: return@post
+        val there = VoiceKey.available(this).any { it.id == voice.id }
+        if (there && runCatching { switchTo(voice.id) }.isSuccess) return@post
+        NINView.runOnEngine { NINLib.showOnSpaceBar("${voice.name}\nis not switched on".toByteArray()) }
+    }
+
+    private fun switchTo(keyboard: String) {
+        // The word being typed stays as it stands; the other keyboard would replace it.
+        currentInputConnection?.finishComposingText()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) switchInputMethod(keyboard)
+        else @Suppress("DEPRECATION") (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .setInputMethod(window.window?.attributes?.token, keyboard)
     }
 
     private val weeklyCopy by lazy { WeeklyCopy.Watch(this) }

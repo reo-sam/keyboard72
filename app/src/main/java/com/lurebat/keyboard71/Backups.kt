@@ -1,5 +1,6 @@
 package com.lurebat.keyboard71
 
+import android.content.Context
 import com.jormy.nin.NINLib
 
 /**
@@ -14,6 +15,8 @@ import com.jormy.nin.NINLib
  */
 object Backups {
     enum class Kind(val code: Int, val label: String, val fileName: String) {
+        /** All of them in one file, with what the launch page keeps (see [FullBackup]). */
+        ALL(-1, "Everything", "backup"),
         SETTINGS(0, "Settings", "settings"),
         SHORTCUTS(3, "Shortcuts", "shortcuts"),
         WORDS(1, "Words", "words"),
@@ -29,8 +32,10 @@ object Backups {
 
     const val TIMEOUT_MS = 8000L
 
-    fun export(kind: Kind, done: (Result) -> Unit) = onEngine(done) {
-        NINLib.backupExport(kind.code)?.let { Result.Exported(it) } ?: Result.KeyboardNotReady
+    fun export(context: Context, kind: Kind, done: (Result) -> Unit) {
+        fun result(text: ByteArray?) = text?.let { Result.Exported(it) } ?: Result.KeyboardNotReady
+        if (kind == Kind.ALL) FullBackup.make(context) { done(result(it)) }
+        else onEngine(done) { result(NINLib.backupExport(kind.code)) }
     }
 
     fun import(text: ByteArray, done: (Result) -> Unit) = onEngine(done) {

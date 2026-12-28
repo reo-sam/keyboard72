@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The weekly copy of the learned words (see [WeeklyCopy]), under the launch page's backups. */
+/** The weekly backup (see [WeeklyCopy]), under the launch page's backups. */
 @Composable
 internal fun WeeklyCopyPart(openKeyboard: () -> Unit, closeKeyboard: () -> Unit) {
     val context = LocalContext.current
@@ -47,7 +47,7 @@ internal fun WeeklyCopyPart(openKeyboard: () -> Unit, closeKeyboard: () -> Unit)
         }
     }
 
-    Mono("WEEKLY COPY OF YOUR WORDS", Draft.dim, 10.sp, 2.sp)
+    Mono("WEEKLY BACKUP OF EVERYTHING", Draft.dim, 10.sp, 2.sp)
     Spacer(Modifier.height(4.dp))
     val folder = state.folder?.let(Uri::parse)
     if (folder == null) {

@@ -129,6 +129,7 @@ class TextSyncController {
         val bufferSize = queue.size
         if (bufferSize == 0) return
 
+        val before = listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)
         ic.beginBatchEdit()
         try {
             for (i in 0 until bufferSize) {
@@ -137,7 +138,9 @@ class TextSyncController {
                 processOperation(op, next, ic, editorInfo, dispatchEvent, handleSpecial)
             }
         } finally {
-            didProcessTextOps = true
+            // Android reports only what moved. With nothing to report, the next report
+            // would be about something else, such as a tap elsewhere in the text.
+            if (before != listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)) didProcessTextOps = true
             lastTextOpTimeMillis = System.currentTimeMillis()
             ic.endBatchEdit()
         }
@@ -206,6 +209,8 @@ class TextSyncController {
             is TextOp.MuCommand -> {
                 performMuCommand(op.command, ic)
             }
+
+            is TextOp.SwitchCapital -> switchCapital(ic, dispatchEvent)
 
             is TextOp.Special -> {
                 handleSpecial(op.args)
@@ -379,6 +384,26 @@ class TextSyncController {
         signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
     }
 
+    /**
+     * Switches the first letter of the word the cursor is in between capital and small.
+     * Goes only by the text around the real cursor and changes only what stands before
+     * it, so that a position not reported yet can't put the word in the wrong place.
+     */
+    private fun switchCapital(ic: InputConnection, dispatchEvent: (TextBoxEvent) -> Unit) {
+        if (hasCandidate || hasSelection || !ic.getSelectedText(0).isNullOrEmpty()) return
+        val before = ic.getTextBeforeCursor(CONTEXT, 0)?.toString() ?: return
+        val after = ic.getTextAfterCursor(CONTEXT, 0)?.toString() ?: return
+        val start = WORD_BEFORE.find(before)?.value ?: return
+        if (!WORD_AFTER.containsMatchIn(after)) return
+        val letter = start[0]
+        val switched = if (letter.isUpperCase()) letter.lowercaseChar() else letter.uppercaseChar()
+        if (switched == letter) return
+        ic.finishComposingText()
+        ic.deleteSurroundingText(start.length, 0)
+        ic.commitText(switched + start.substring(1), 1)
+        signalCursorCandidacyResult(ic, "setselle", dispatchEvent)
+    }
+
     private fun performMuCommand(cmd: String?, ic: InputConnection) {
         if (cmd == "retypebksp") {  // empties the word selected for retyping
             ic.setComposingText("", 0)
@@ -472,5 +497,8 @@ class TextSyncController {
         /** Characters of context on each side of the cursor, as the original app sent. */
         const val CONTEXT = 200
         const val LONG_CONTEXT = 1000
+
+        val WORD_BEFORE = Regex("[\\p{L}\\p{M}]+(?:['’][\\p{L}\\p{M}]+)*['’]?$")
+        val WORD_AFTER = Regex("^['’]?[\\p{L}\\p{M}]")
     }
 }

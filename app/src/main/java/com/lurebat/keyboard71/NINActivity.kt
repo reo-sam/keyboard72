@@ -75,6 +75,7 @@ import com.alorma.compose.settings.storage.datastore.composeSettingsDataStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -333,14 +334,15 @@ private fun FieldsPage(number: String, back: () -> Unit) {
     }
 }
 
-/** The engine's own backups as text files (see [Backups]). */
+/** Everything in one file, or one of the engine's own backups (see [FullBackup], [Backups]). */
 @Composable
 private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard: () -> Unit) {
     val context = LocalContext.current
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<Backups.Kind, ByteArray>?>(null) }
-    var kind by rememberSaveable { mutableStateOf(Backups.Kind.SETTINGS) }
+    var kind by rememberSaveable { mutableStateOf(Backups.Kind.ALL) }
+    var restoring by remember { mutableStateOf<FullBackup.Contents?>(null) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val export = pending
@@ -348,7 +350,9 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
         if (uri == null || export == null) return@rememberLauncherForActivityResult
         status = try {
             context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(export.second) }
-            "${export.first.label} saved."
+            val back = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            if (back.contentEquals(export.second)) "${export.first.label} saved."
+            else "The saved file is not complete. Save it again, or somewhere else."
         } catch (e: Exception) {
             "Could not save the file: ${e.message}"
         }
@@ -361,8 +365,10 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             status = "Could not read the file: ${e.message}"
             return@rememberLauncherForActivityResult
         }
+        restoring = FullBackup.decode(text)
+        status = if (restoring == null && FullBackup.isFullBackup(text)) "That backup is damaged or cut off. Nothing was changed." else null
+        if (restoring != null || status != null) return@rememberLauncherForActivityResult
         busy = true
-        status = null
         openKeyboard()
         Backups.import(text) { result ->
             busy = false
@@ -376,8 +382,9 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
     fun export(kind: Backups.Kind) {
         busy = true
         status = null
+        restoring = null
         openKeyboard()
-        Backups.export(kind) { result ->
+        Backups.export(context, kind) { result ->
             busy = false
             closeKeyboard()
             if (result is Backups.Result.Exported) {
@@ -389,6 +396,24 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
         }
     }
 
+    fun restore(contents: FullBackup.Contents) {
+        busy = true
+        restoring = null
+        openKeyboard()
+        MainScope().launch {  // goes on if this page is left
+            val result = FullBackup.restore(context, contents)
+            busy = false
+            status = when (result) {
+                is FullBackup.Restored.Done -> listOfNotNull(
+                    if (result.asksForWords) "Back, except the words. For those, tap START IMPORTATION in the keyboard and keep it open until it says it is complete."
+                    else "All back.",
+                    result.refused.takeIf { it.isNotEmpty() }?.let { parts -> "The keyboard refused: ${parts.joinToString { it.label }}." },
+                ).joinToString(" ")
+                else -> KEYBOARD_HINT
+            }
+        }
+    }
+
     Sheet(number, "Backup and restore") {
         Choice(Backups.Kind.values().toList(), kind, { it.label }) { kind = it }
         Spacer(Modifier.height(8.dp))
@@ -396,6 +421,16 @@ private fun BackupSheet(number: String, openKeyboard: () -> Unit, closeKeyboard:
             DraftButton("Export", enabled = !busy, modifier = Modifier.weight(1f)) { export(kind) }
             DraftButton("Import", enabled = !busy, filled = true, modifier = Modifier.weight(1f)) {
                 open.launch(arrayOf("text/*", "application/octet-stream"))
+            }
+        }
+        restoring?.let { contents ->
+            Spacer(Modifier.height(10.dp))
+            Mono("> A backup of ${contents.made}: ${contents.parts.keys.joinToString { it.label }}. Settings, theme and this page change to the backup's. Words, shortcuts and saved themes are added to yours.",
+                Draft.ink, 12.sp, 0.3.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DraftButton("Cancel", modifier = Modifier.weight(1f)) { restoring = null }
+                DraftButton("Bring it back", filled = true, modifier = Modifier.weight(1f)) { restore(contents) }
             }
         }
         status?.let {
@@ -469,11 +504,16 @@ class NINActivity : ComponentActivity() {
         setContent {
             var enabled by remember { mutableStateOf(keyboardEnabled()) }
             var selected by remember { mutableStateOf(keyboardSelected()) }
+            var keyboards by remember { mutableStateOf(VoiceKey.available(this@NINActivity)) }
             val view = LocalView.current
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             // Refresh the setup state on return from Settings or the keyboard picker.
             DisposableEffect(lifecycle, view) {
-                val refresh = { enabled = keyboardEnabled(); selected = keyboardSelected() }
+                val refresh = {
+                    enabled = keyboardEnabled()
+                    selected = keyboardSelected()
+                    keyboards = VoiceKey.available(this@NINActivity)
+                }
                 val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
                 val focus = ViewTreeObserver.OnWindowFocusChangeListener { if (it) refresh() }
                 lifecycle.addObserver(observer)
@@ -512,8 +552,8 @@ class NINActivity : ComponentActivity() {
                             when (page) {
                                 Page.MANUAL -> ManualPage("03", back)
                                 Page.THEMES -> ThemesPage("05", tryFocus, openKeyboard, back)
-                                Page.FIELDS -> FieldsPage("07", back)
-                                else -> CrashPage("08", back)
+                                Page.FIELDS -> FieldsPage("08", back)
+                                else -> CrashPage("09", back)
                             }
                         }
                     } else Column(
@@ -546,11 +586,13 @@ class NINActivity : ComponentActivity() {
 
                         ExtrasSheet("06", openKeyboard)
 
-                        FieldSheet("07") { page = Page.FIELDS }
+                        VoiceSheet("07", keyboards)
 
-                        CrashSheet("08") { page = Page.CRASHES }
+                        FieldSheet("08") { page = Page.FIELDS }
 
-                        ThanksSheet("09")
+                        CrashSheet("09") { page = Page.CRASHES }
+
+                        ThanksSheet("10")
                     }
                 }
             }

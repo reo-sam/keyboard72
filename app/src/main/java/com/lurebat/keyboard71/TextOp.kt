@@ -29,6 +29,8 @@ sealed class TextOp {
     data class BackspaceModed(val mode: String) : TextOp()
     data class MarkLiquid(val newString: String) : TextOp()
     data class Solidify(val newString: String) : TextOp()
+    /** Shift was tapped with the cursor inside a word: its first letter changes. */
+    object SwitchCapital : TextOp()
     data class Special(val args: String) : TextOp()
 
     companion object {

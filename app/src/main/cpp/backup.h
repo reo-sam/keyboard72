@@ -23,6 +23,11 @@ bool exportBackup(Engine& e, int kind, std::string& out);
 // 0 when the text is not an export, -1 when the keyboard is not initialized.
 int importBackup(Engine& e, const std::string& text);
 
+// Takes one export back in without the engine's USE DATA question, for a full backup that
+// the launch page has asked about once. For words the engine still asks to START
+// IMPORTATION. Same results as importBackup; 0 also for an export that is damaged.
+int restoreBackup(Engine& e, const std::string& text);
+
 // A words export also carries the learned word pairs. Once the user has
 // accepted the import in the keyboard, this puts them in. Call before each step.
 void finishImport(Engine& e);

@@ -37,15 +37,17 @@ class WeeklyCopyTest {
     }
 
     private fun day(n: Int): Date = GregorianCalendar(2026, 11, n, 12, 0).time
-    private fun name(n: Int) = "words-weekly-2026-12-%02d.txt".format(n)
+    private fun name(n: Int) = "backup-weekly-2026-12-%02d.txt".format(n)
 
     @Test
     fun `keeps the newest copies and other files`() {
         for (canRename in listOf(true, false)) {
-            val folder = FakeFolder(linkedMapOf("nin4life-words-2026-01-01.txt" to byteArrayOf(9), "notes.txt" to byteArrayOf(9)))
+            // The weekly files of 72.0.6 to 72.0.9, words only, are among the others.
+            val others = listOf("nin4life-words-2026-01-01.txt", "notes.txt") + (1..5).map { "words-weekly-2026-11-0$it.txt" }
+            val folder = FakeFolder(others.associateWithTo(LinkedHashMap()) { byteArrayOf(9) })
             folder.canRename = canRename
             for (n in 1..7) WeeklyCopy.store(folder, byteArrayOf(n.toByte()), day(n))
-            assertEquals(setOf("nin4life-words-2026-01-01.txt", "notes.txt") + (4..7).map(::name), folder.files.keys)
+            assertEquals(others.toSet() + (4..7).map(::name), folder.files.keys)
             assertArrayEquals(byteArrayOf(7), folder.files[name(7)])
         }
     }
@@ -56,7 +58,7 @@ class WeeklyCopyTest {
         WeeklyCopy.store(folder, byteArrayOf(1), day(1))
         WeeklyCopy.store(folder, byteArrayOf(2), day(1))
         assertArrayEquals(byteArrayOf(1), folder.files[name(1)])
-        assertArrayEquals(byteArrayOf(2), folder.files["words-weekly-2026-12-01-2.txt"])
+        assertArrayEquals(byteArrayOf(2), folder.files["backup-weekly-2026-12-01-2.txt"])
         // Of one day's copies, the later ones are the newer.
         for (n in 3..12) WeeklyCopy.store(folder, byteArrayOf(n.toByte()), day(1))
         assertEquals(listOf(9, 10, 11, 12), folder.files.values.map { it[0].toInt() }.sorted())
@@ -84,7 +86,7 @@ class WeeklyCopyTest {
 
     @Test
     fun `leftovers of a stopped copy are cleared`() {
-        val folder = FakeFolder(linkedMapOf("words-weekly-2026-12-01.txt.unfinished" to byteArrayOf(1)))
+        val folder = FakeFolder(linkedMapOf("backup-weekly-2026-12-01.txt.unfinished" to byteArrayOf(1)))
         WeeklyCopy.store(folder, byteArrayOf(2), day(1))
         assertEquals(setOf(name(1)), folder.files.keys)
     }

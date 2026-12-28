@@ -7,6 +7,8 @@
 
 #include "engine.h"
 #include "log.h"
+#include "shortcut_note.h"
+#include "word_caps.h"
 
 namespace nin {
 namespace {
@@ -87,6 +89,8 @@ struct Jni {
   Engine& e;
   Guest& g;
   std::vector<std::string> names;
+  std::map<uint32_t, std::string> textOps;  // methods that change the text, by id
+  uint32_t resize = 0;
   uint32_t env = kJniArea, table = kJniArea + 0x100, stubs = kJniArea + 0x1000;
   uint32_t vm = kJniArea + 0x800, vmTable = kJniArea + 0x840, vmStubs = kJniArea + 0xf00;
   explicit Jni(Engine& engine) : e(engine), g(engine.guest()), names(jniFunctionNames()) {}
@@ -156,7 +160,10 @@ struct Jni {
     if (name == "GetStaticMethodID" || name == "GetMethodID") {
       uint32_t cls = a.u32();
       std::string m = g.str(a.u32()), sig = g.str(a.u32());
-      return g.ret32(j.methodId(cls, m, sig, name == "GetStaticMethodID"));
+      const uint32_t id = j.methodId(cls, m, sig, name == "GetStaticMethodID");
+      if (m.rfind("call", 0) == 0) textOps[id] = m;  // SoftKeyboard's
+      if (m == "adjustKeyboardDimensions") resize = id;  // NINView's
+      return g.ret32(id);
     }
     if (name.rfind("Call", 0) == 0 && name.find("Nonvirtual") == std::string::npos) {
       bool is_static = name.rfind("CallStatic", 0) == 0;
@@ -164,6 +171,9 @@ struct Jni {
       char mode = name.back() == 'V' ? 'V' : name.back() == 'A' ? 'A' : '.';
       char ret;
       std::vector<JValue> args = readArgs(method, a, mode, ret);
+      if (auto op = textOps.find(method); is_static && op != textOps.end())
+        noteTextOp(op->second, !args.empty() && args[0].type == 'L' && args[0].obj && j.stringUtf(args[0].obj).empty());
+      if (method == resize && args.size() == 2) notePage(args[1].i & 0xff);
       return setReturn(ret, j.call(method, target, is_static, args));
     }
     if (name == "NewStringUTF") return g.ret32(j.newStringUtf(g.str(a.u32())));

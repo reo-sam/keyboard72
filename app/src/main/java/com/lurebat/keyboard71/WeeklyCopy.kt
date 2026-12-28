@@ -13,9 +13,9 @@ import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * The learned words, copied once a week into a folder of the user's choosing.
- * A copy is the engine's own words export, the same file the launch page's
- * Export makes, so Import takes it back.
+ * A full backup once a week into a folder of the user's choosing: the same file
+ * the launch page's Export makes of everything (see [FullBackup]), so Import takes
+ * it back. Up to 72.0.9 a copy held the words only; those files stay where they are.
  *
  * The engine can only be read while the keyboard is shown, so there is no
  * scheduled job: once a week has passed, the copy is made the next time the
@@ -40,12 +40,14 @@ object WeeklyCopy {
 
     fun load(context: Context) {
         val p = prefs(context)
-        state.value = State(p.getString("folder", null), p.getLong("last_copy", 0), p.getLong("last_try", 0), p.getString("problem", null))
+        // A copy of the words alone doesn't count: the first full one is due at once.
+        val last = if (p.getBoolean("full", false)) p.getLong("last_copy", 0) else 0
+        state.value = State(p.getString("folder", null), last, p.getLong("last_try", 0), p.getString("problem", null))
     }
 
     private fun save(context: Context, new: State) {
         prefs(context).edit().putString("folder", new.folder).putLong("last_copy", new.lastCopy)
-            .putLong("last_try", new.lastTry).putString("problem", new.problem).apply()
+            .putLong("last_try", new.lastTry).putString("problem", new.problem).putBoolean("full", true).apply()
         state.value = new
     }
 
@@ -77,11 +79,10 @@ object WeeklyCopy {
         val folder = state.value.folder
         if (folder == null || running) return done(false)
         running = true
-        Backups.export(Backups.Kind.WORDS) { result ->
-            val bytes = (result as? Backups.Result.Exported)?.text
+        FullBackup.make(context) { bytes ->
             if (bytes == null) {  // not a failed try: the keyboard closed first
                 running = false
-                return@export done(false)
+                return@make done(false)
             }
             Thread {
                 val now = System.currentTimeMillis()
@@ -116,7 +117,7 @@ object WeeklyCopy {
         fun delete(name: String)
     }
 
-    private const val PREFIX = "words-weekly-"
+    private const val PREFIX = "backup-weekly-"
     private const val UNFINISHED = ".unfinished"
     private val COPY = Regex(Regex.escape(PREFIX) + """(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.txt""")
 
