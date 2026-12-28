@@ -24,9 +24,11 @@
 #include "backup.h"
 #include "boot_log.h"
 #include "crash_note.h"
+#include "edit_menu.h"
 #include "engine.h"
 #include "log.h"
 #include "see_through.h"
+#include "shortcut_list.h"
 #include "shortcut_note.h"
 #include "startup_profile.h"
 #include "themes.h"
@@ -286,6 +288,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_step(JNIEnv* env, jclass cls) {
   e.call("step", {});
   nin::finishWordCaps(*g_engine);
   nin::showShortcutNote(*g_engine);
+  nin::editMenuStep(*g_engine);
   double t1 = monotonicMs();
   // The first frames after init compile the drawing code (~0.2 s each); the
   // second one shows the whole keyboard.
@@ -414,6 +417,22 @@ JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_voiceKeyTapped(JNIEnv*, jcl
 // How often shift was tapped with the cursor inside a word (word_caps.h), since the last call. On the GL thread after a step.
 JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_shiftTapsInWord(JNIEnv*, jclass) { return nin::takeWordCapsTaps(); }
 
+// Commands to the text field, from the editing menu's keys that are held and from shortcuts (edit_menu.h), since the last
+// call. On the GL thread after a step.
+JNIEXPORT jstring JNICALL Java_com_jormy_nin_NINLib_editCommands(JNIEnv* env, jclass) {
+  const std::string commands = nin::takeEditCommands();
+  return commands.empty() ? nullptr : env->NewStringUTF(commands.c_str());
+}
+
+// Back to the letters, for another text field. On the GL thread.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_closeEditMenu(JNIEnv* env, jclass cls) {
+  Entry e(env, cls);
+  nin::closeEditMenu(*g_engine);
+}
+
+// Whether moving the cursor selects, which the editing menu shows. On the GL thread.
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setSelecting(JNIEnv*, jclass, jboolean on) { nin::setSelecting(on); }
+
 // A message on the space bar, UTF-8. On the GL thread.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_showOnSpaceBar(JNIEnv* env, jclass cls, jbyteArray text) {
   Entry e(env, cls);
@@ -450,6 +469,17 @@ JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupImport(JNIEnv* env, jclas
 JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_backupRestore(JNIEnv* env, jclass cls, jbyteArray text) {
   Entry e(env, cls);
   return nin::restoreBackup(*g_engine, bytesOf(env, text));
+}
+
+// One of the user's shortcuts, for the launch page's list (shortcut_list.h). On the GL thread.
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_editShortcut(JNIEnv* env, jclass cls, jbyteArray group, jbyteArray key) {
+  Entry e(env, cls);
+  return nin::editShortcut(*g_engine, bytesOf(env, group), bytesOf(env, key));
+}
+
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_removeShortcut(JNIEnv* env, jclass cls, jbyteArray group, jbyteArray key) {
+  Entry e(env, cls);
+  return nin::removeShortcut(*g_engine, bytesOf(env, group), bytesOf(env, key));
 }
 
 // Themes (not part of the original API); see themes.h. Slot: 0 dark, 1 light.
@@ -502,10 +532,18 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_onTouchEvent(JNIEnv* env, jclas
                                                              jfloat y, jfloat pressure, jfloat size, jlong ms) {
   Entry e(env, cls);
   maybeSync(e);
-  nin::steadyFinger(id, action == 0, x, y);
+  if (!nin::editMenuTouch(*g_engine, id, action, x, y)) return;
+  const bool opensEditing = nin::steadyFinger(id, action == 0, x, y);
+  if (opensEditing) action = 2;
+  nin::leaveGlobe(opensEditing);
   double t0 = monotonicMs();
   e.call("onTouchEvent", {uint32_t(id), uint32_t(action), bits(x), bits(y), bits(pressure), bits(size),
                           uint32_t(uint64_t(ms)), uint32_t(uint64_t(ms) >> 32)});
+  nin::leaveGlobe(false);
+  if (opensEditing) {
+    nin::ignoreFinger(id);
+    nin::openEditMenu(*g_engine);
+  }
   g_stats.touch(monotonicMs() - t0);
   if (g_touches < kTouchesToSave && ++g_touches == kTouchesToSave) saveProfile();
 }

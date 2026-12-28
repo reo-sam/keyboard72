@@ -1,43 +1,38 @@
-extrarows 2
 issystem
+hasrechooser
+nospacealphareturn
 
 row:
    :dontsplit
-   "calc_b" @ 10 altpic "small32_left.png"
-   "calc_display" @ 80 namify calc_display label " "
-   "calc_upload" @ 10 altpic "small64_upvote.png"
+   "leftcursorer" nobacker altpic "small24_dragindi.png"
+   one @ 27 namify one
+   two @ 26 namify two
+   three @ 27 namify choicer 
+   "rightcursorer" nobacker altpic "keyboard_dragright.png"
 row:
    :dontsplit
-   "calc_<" @ 20 altpic "keyboard_backspace.png"
-   "calc_c" @ 20 label "C"
-   "calc_m" @ 20 label "-+"
-   "calc_%" @ 20 label "%"
-   "calc_/" @ 20 label "/"
+   "hadd:<{cCUT}>" @ 25 altpic "edit_cut.png"
+   "hadd:<{cCOPY}>" @ 25 altpic "edit_copy.png"
+   "hadd:<{cPASTE}>" @ 25 altpic "edit_paste.png"
+   "shrt:cliphoarder" @ 25 altpic "edit_clips.png"
 row:
    :dontsplit
-   "calc_mc" @ 20 label " "
-   "calc_7" @ 20 label "7"
-   "calc_8" @ 20 label "8"
-   "calc_9" @ 20 label "9"
-   "calc_*" @ 20 label "x"
+   "hadd:<{ms}>" @ 20 altpic "edit_select.png"
+   "hadd:<{m-w}>" @ 20 altpic "edit_wordl.png"
+   "hadd:<{mu}>" @ 20 altpic "edit_up.png"
+   "hadd:<{m+w}>" @ 20 altpic "edit_wordr.png"
+   "hadd:<{d}>" @ 20 altpic "edit_delete.png"
 row:
    :dontsplit
-   "calc_mr" @ 20 label " "
-   "calc_4" @ 20 label "4"
-   "calc_5" @ 20 label "5"
-   "calc_6" @ 20 label "6"
-   "calc_-" @ 20 label "-"
+   "hadd:<{cSELECT_ALL}>" @ 20 altpic "edit_all.png"
+   "hadd:<{m-1}>" @ 20 altpic "edit_left.png"
+   "hadd:<{md}>" @ 20 altpic "edit_down.png"
+   "hadd:<{m+1}>" @ 20 altpic "edit_right.png"
+   "<" @ 20 namify backspace cannoborder altpic "keyboard_backspace.png"
 row:
    :dontsplit
-   "calc_sci" @ 20 label " "
-   "calc_1" @ 20 label "1"
-   "calc_2" @ 20 label "2"
-   "calc_3" @ 20 label "3"
-   "calc_+" @ 20 label "+"
-row:
-   :dontsplit
-   "r" @ 20 summon main altpic "keyboard_abc.png"
-   "calc_ "  @ 20 label " "
-   "calc_0" @ 20 label "0"
-   "calc_." @ 20 label "."
-   "calc_=" @ 20 label "="
+   "abc" @ 20 summon main altpic "keyboard_abc.png"
+   "hadd:<{cUNDO}>" @ 15 altpic "edit_undo.png"
+   "hadd:<{cREDO}>" @ 15 altpic "edit_redo.png"
+   '  @ 30 namify space
+   "hadd:<{me}>" @ 20 altpic "keyboard_enter.png"

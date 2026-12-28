@@ -20,7 +20,9 @@ The keyboard's engine (`src/main/jniLibs/armeabi/libgl2jni.so`) is a 32-bit ARM 
 | `startup_profile.{h,cpp}` | The list of engine code to compile ahead at the next start. |
 | `crash_note.{h,cpp}` | Leaves the reason, the engine's failed check and its function names in a file when the shim stops the app (`CrashReport.kt`). |
 | `backup.{h,cpp}` | Export and import through the engine's own backup code (launch page). |
-| `voice_key.{h,cpp}` | A tap on the globe key goes to the app, a hold or a slide opens the engine's menu (`VoiceKey.kt`). |
+| `voice_key.{h,cpp}` | A tap on the globe key goes to the app, a hold or a slide up opens the engine's menu (`VoiceKey.kt`), a slide to the right the editing menu. |
+| `edit_menu.{h,cpp}` | The editing menu's board: opens it, repeats its held keys, lights Select, and adds its commands to the engine's actions for shortcuts. |
+| `shortcut_list.{h,cpp}` | Opens the box of one shortcut, or removes it, for the launch page's list (`Shortcuts.kt`). |
 | `shortcut_note.{h,cpp}` | "Saved" or "Not saved" on the space bar after the shortcut box, and the unseen close area of the text box. |
 | `word_caps.{h,cpp}` | Shift inside a word switches its first letter. |
 | `themes.{h,cpp}` | Reads, sets and edits the engine's light and dark themes, and tells it which to show (launch page, `Themes.kt`). |

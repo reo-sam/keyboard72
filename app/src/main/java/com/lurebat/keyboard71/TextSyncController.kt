@@ -29,10 +29,20 @@ class TextSyncController {
     var candidateStart: Int = -1
     var candidateEnd: Int = -1
 
-    /** Cursor movements extend the selection (toggled by the `s` text command). */
+    /** Cursor movements extend the selection (toggled by the `s` text command, or the editing menu). */
     var selectionMode: Boolean = false
+        set(on) {
+            field = on
+            selectionModeOfMenu = false
+        }
+
+    // Turned on by the editing menu's Select, so it ends with the next change of the text and with the menu.
+    private var selectionModeOfMenu = false
     var didProcessTextOps: Boolean = false
     var lastTextOpTimeMillis: Long = 0
+
+    // Until when what Android reports is the app's answer to a command, and not to a change made here.
+    private var answerUntilMillis = 0L
 
     // Retyping an earlier word: how far the cursor was from that word's end, for
     // the engine's ">>" button to go back there. Null when nothing is retyped.
@@ -84,9 +94,13 @@ class TextSyncController {
         ic: InputConnection?,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
-        val isRecentOwnOp = didProcessTextOps || (System.currentTimeMillis() - lastTextOpTimeMillis < 55)
+        val now = System.currentTimeMillis()
+        val isRecentOwnOp = now >= answerUntilMillis && (didProcessTextOps || now - lastTextOpTimeMillis < 55)
 
-        if (newSelStart >= 0 && newSelEnd >= 0) {
+        if (selectionMode && newSelEnd == selectionStart && newSelStart in 0 until newSelEnd) {
+            // Some apps (browsers) tell it from left to right; the end that stays is still the one it was.
+            selectionEnd = newSelStart
+        } else if (newSelStart >= 0 && newSelEnd >= 0) {
             selectionStart = newSelStart
             selectionEnd = newSelEnd
         }
@@ -113,6 +127,7 @@ class TextSyncController {
 
     /** A fresh engine doesn't know the word being typed: leave it in the field as it is, or typing on would replace it. */
     fun onEngineRestart(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
+        endMenuSelection()
         ic?.finishComposingText()
         clearCandidate()
         returnDistance = null
@@ -159,10 +174,12 @@ class TextSyncController {
             return
         }
         jumpsToIgnore = 0
+        if (op !is TextOp.Solidify || !op.isCommand) answerUntilMillis = 0
 
         when (op) {
             is TextOp.MarkLiquid -> {
-                val skipIpc = (next is TextOp.MarkLiquid || next is TextOp.Solidify)
+                val skipIpc = next is TextOp.MarkLiquid || (next is TextOp.Solidify && !next.isCommand)
+                if (op.newString.isNotEmpty()) endMenuSelection()
                 if (!skipIpc) {
                     ic.setComposingText(op.newString, 1)
                 }
@@ -233,7 +250,7 @@ class TextSyncController {
                 ic.performEditorAction(action)  // go, search, send...: adds no text
                 return
             }
-        } else if (text.startsWith("<{") && text.endsWith("}>")) {
+        } else if (TextOp.Solidify(text).isCommand) {
             val command = text.substring(2, text.length - 2)
             if (command.isNotEmpty()) {
                 signalCursorCandidacyResult(ic, "external", dispatchEvent)
@@ -241,6 +258,7 @@ class TextSyncController {
             }
             return
         }
+        endMenuSelection()
         ic.commitText(text, 1)
         placeCursor((if (hasCandidate) candidateStart else selectionMin) + text.length)
     }
@@ -337,6 +355,7 @@ class TextSyncController {
         ic: InputConnection,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
+        endMenuSelection()
         if (hasSelection) {
             ic.finishComposingText()
             ic.commitText("", 1)
@@ -382,6 +401,99 @@ class TextSyncController {
             placeCursor(target)
         }
         signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
+    }
+
+    private fun endMenuSelection() {
+        if (selectionModeOfMenu) selectionMode = false
+    }
+
+    /**
+     * A command that the app carries out by itself, such as "paste" ([edits]: it uses the selection up). What it did
+     * shows only in what Android reports next, or not at all: see [retell].
+     */
+    fun beforeAppCommand(ic: InputConnection, edits: Boolean) {
+        ic.finishComposingText()
+        clearCandidate()
+        if (edits) endMenuSelection()
+        answerUntilMillis = System.currentTimeMillis() + ANSWER_MILLIS
+    }
+
+    /** Tells the engine what stands around the cursor, unless a word is being typed again. */
+    fun retell(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
+        if (!hasCandidate) signalCursorCandidacyResult(ic, "external", dispatchEvent)
+    }
+
+    /**
+     * The editing menu's own commands: a step of the cursor (-1, +1: a character; -w, +w: a word; u, d: a line), s for
+     * its Select, x when it closes. [sendKey] is for what only the app can do, which knows its lines: a key and whether
+     * shift is held.
+     */
+    fun performMenuCommand(
+        command: String,
+        ic: InputConnection,
+        ownText: Boolean,
+        dispatchEvent: (TextBoxEvent) -> Unit,
+        sendKey: (keyCode: Int, shift: Boolean) -> Unit
+    ) {
+        when (command) {
+            "x" -> return endMenuSelection()
+            "s" -> {
+                val on = !selectionMode
+                selectionMode = on
+                selectionModeOfMenu = on
+                return
+            }
+            "-1", "+1", "-w", "+w", "u", "d" -> {}
+            else -> return
+        }
+        val back = command[0] == '-' || command == "u"
+        ic.finishComposingText()
+        clearCandidate()
+        if (!ownText) {  // a terminal and the like: there is no cursor to set
+            val keys = mapOf('-' to KeyEvent.KEYCODE_DPAD_LEFT, '+' to KeyEvent.KEYCODE_DPAD_RIGHT,
+                'u' to KeyEvent.KEYCODE_DPAD_UP, 'd' to KeyEvent.KEYCODE_DPAD_DOWN)
+            return sendKey(keys.getValue(command[0]), selectionMode)
+        }
+        val text = textAroundCursor(ic)
+        val room = if (back) text.before(selectionEnd) else text.after(selectionEnd)
+        val target = when {
+            hasSelection && !selectionMode && command[1 % command.length] != 'w' ->  // to the side of it that the arrow points at
+                if (back) selectionMin else maxOf(selectionStart, selectionEnd)
+            command == "-1" -> selectionEnd - BackspaceHelper.characterBefore(room)
+            command == "+1" -> selectionEnd + BackspaceHelper.characterAfter(room)
+            command == "-w" -> selectionEnd - BackspaceHelper.wordBefore(room)
+            command == "+w" -> selectionEnd + BackspaceHelper.wordAfter(room)
+            room.isEmpty() -> return  // the app would take the key for a step to its next field
+            else -> {
+                answerUntilMillis = System.currentTimeMillis() + ANSWER_MILLIS
+                return sendKey(if (back) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN, selectionMode)
+            }
+        }
+        if (selectionMode) {
+            extendSelection(target, ic)
+        } else {
+            ic.setSelection(target, target)
+            placeCursor(target)
+        }
+        signalCursorCandidacyResult(ic, "cursordrag", dispatchEvent)
+    }
+
+    /** Delete: the selection, or the character after the cursor. */
+    fun deleteForward(
+        ic: InputConnection,
+        ownText: Boolean,
+        dispatchEvent: (TextBoxEvent) -> Unit,
+        sendKey: (keyCode: Int, shift: Boolean) -> Unit
+    ) {
+        if (hasSelection) return performBackspacing(null, true, ic, dispatchEvent)
+        endMenuSelection()
+        ic.finishComposingText()
+        clearCandidate()
+        if (!ownText) return sendKey(KeyEvent.KEYCODE_FORWARD_DEL, false)
+        val count = BackspaceHelper.characterAfter(textAroundCursor(ic).after(selectionEnd))
+        if (count == 0) return
+        ic.deleteSurroundingText(0, count)
+        signalCursorCandidacyResult(ic, "setselle", dispatchEvent)
     }
 
     /**
@@ -497,6 +609,9 @@ class TextSyncController {
         /** Characters of context on each side of the cursor, as the original app sent. */
         const val CONTEXT = 200
         const val LONG_CONTEXT = 1000
+
+        /** How long an app may take to answer a command. */
+        const val ANSWER_MILLIS = 400L
 
         val WORD_BEFORE = Regex("[\\p{L}\\p{M}]+(?:['’][\\p{L}\\p{M}]+)*['’]?$")
         val WORD_AFTER = Regex("^['’]?[\\p{L}\\p{M}]")

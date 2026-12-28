@@ -339,6 +339,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
                     step()
                     if (NINLib.voiceKeyTapped()) SoftKeyboard.keyboard?.openVoiceKeyboard()
                     repeat(NINLib.shiftTapsInWord()) { SoftKeyboard.doTextOp(TextOp.SwitchCapital) }
+                    NINLib.editCommands()?.let(SoftKeyboard::doCommands)
                     return
                 }
             }

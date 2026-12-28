@@ -5,6 +5,7 @@
 // jvalue[] by method signature) and forwarded to a JavaHost.
 #include <algorithm>
 
+#include "edit_menu.h"
 #include "engine.h"
 #include "log.h"
 #include "shortcut_note.h"
@@ -171,8 +172,12 @@ struct Jni {
       char mode = name.back() == 'V' ? 'V' : name.back() == 'A' ? 'A' : '.';
       char ret;
       std::vector<JValue> args = readArgs(method, a, mode, ret);
-      if (auto op = textOps.find(method); is_static && op != textOps.end())
-        noteTextOp(op->second, !args.empty() && args[0].type == 'L' && args[0].obj && j.stringUtf(args[0].obj).empty());
+      if (auto op = textOps.find(method); is_static && op != textOps.end()) {
+        const bool hasText = !args.empty() && args[0].type == 'L' && args[0].obj;
+        const std::string text = hasText ? j.stringUtf(args[0].obj) : std::string();
+        if (endsRepeat(op->second, text)) return setReturn(ret, {});
+        noteTextOp(op->second, hasText && text.empty());
+      }
       if (method == resize && args.size() == 2) notePage(args[1].i & 0xff);
       return setReturn(ret, j.call(method, target, is_static, args));
     }
@@ -277,6 +282,7 @@ void installJni(Engine& e) {
     std::vector<uint8_t> bytes;
     if (!e.java().readAsset((*managers)[token - 1], name, bytes)) return g.ret32(0);
     if (name == "bonusthings/ios10emojis.strext") e.java().filterEmojiList(bytes);
+    dressLayout(name, bytes);
     uint32_t buffer = g.malloc(uint32_t(bytes.size()) + 1);
     if (!bytes.empty()) std::memcpy(g.host(buffer), bytes.data(), bytes.size());
     g.w8(buffer + uint32_t(bytes.size()), 0);
