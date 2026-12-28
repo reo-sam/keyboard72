@@ -411,6 +411,9 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setVoiceKey(JNIEnv*, jclass, jb
 
 JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_voiceKeyTapped(JNIEnv*, jclass) { return nin::takeVoiceKeyTap(); }
 
+// How often shift was tapped with the cursor inside a word (word_caps.h), since the last call. On the GL thread after a step.
+JNIEXPORT jint JNICALL Java_com_jormy_nin_NINLib_shiftTapsInWord(JNIEnv*, jclass) { return nin::takeWordCapsTaps(); }
+
 // A message on the space bar, UTF-8. On the GL thread.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_showOnSpaceBar(JNIEnv* env, jclass cls, jbyteArray text) {
   Entry e(env, cls);

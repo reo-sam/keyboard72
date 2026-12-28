@@ -79,6 +79,9 @@ public class NINLib {
 
     public static native boolean voiceKeyTapped();
 
+    // Keyboard 72: after a step, how often shift was tapped with the cursor inside a word.
+    public static native int shiftTapsInWord();
+
     // Keyboard 72: a message on the space bar for a moment, UTF-8.
     public static native void showOnSpaceBar(byte[] text);
 

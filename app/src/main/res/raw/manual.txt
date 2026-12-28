@@ -54,7 +54,7 @@ Flick right from 123. Type a sum such as 1+2 and the answer shows in the top bar
 Tap shift once for one capital. Tap it twice for all capitals.
 
 ## Capital in a word you already typed
-Put the cursor inside the word and tap shift. Its first letter switches between capital and small, and the rest stays. At the start of a word, or between words, shift works as usual.
+Put the cursor inside the word and tap shift. Its first letter switches between capital and small, and the rest stays. At the start of a word, or between words, shift works as usual. If you got there by sliding along the space bar, the shift key shows a diamond.
 
 ## Accents
 Hold a letter for a moment, slide to the accent you want and let go.
@@ -126,7 +126,7 @@ They show how much the keyboard favors the word: more dots, more likely.
 Hold the globe key, slide up to "emoji" and let go. The clock at the bottom shows the ones you used last. Hold an emoji for its skin tones.
 
 ## Turn a word into an emoji
-Type a word such as "pizza" and slide down from X. Choose an emoji, or tap "Custom.." to set your own replacement.
+Type a word such as "pizza", then slide from X down to the space bar and choose an emoji. The keyboard calls this Expandify, and it can put in your own text too: see "Expandify" under "Your own shortcuts".
 
 ## Kaomoji
 Hold the globe key and slide to "kaomoji" for faces made of letters.
@@ -192,8 +192,17 @@ Hold the space bar and tap Y, so that all keys show their symbols. Keep the spac
 ## Remove a shortcut
 Open its box again the same way and tap the red cross marked "delete".
 
-## Swap a short word for a long text
-Type the short word, such as brb, and slide down from X. Tap "Custom..", then "TEXT..", enter the long text, tap "set!" and YES. From then on, sliding down from X after that word swaps it. One line only.
+## Expandify
+It swaps the word you just typed for an emoji or for a text of your own. The keyboard also calls it emojify.
+Say you want ><((o) from the word fish. Type fish, then slide from X down to the space bar. A box opens: "expandify: fish". Slide up in it until you see "Custom..", tap that, then "TEXT..", enter ><((o), tap "set!" and YES. From now on, type fish and make the same slide, and ><((o) stands there instead.
+The whole word counts, not its first letter. The slide is the same for every word, and may start at C or F too. A long text works as well, such as a sentence for brb, but one line only.
+Look at the word in the top bar before you slide. If the keyboard corrected brb to another word, that other word is the one it looks up. The bird puts back what you tapped.
+
+## Change or remove an Expandify text
+Type the word and make the slide, but keep your finger down at the end until a pencil shows, then let go. In the box, tap "Custom..". The red cross marked "delete" removes your text, and "TEXT.." sets another.
+
+## Expandify opens a help box
+You made the slide with no word before the cursor. Type the word first.
 
 ## Shortcuts on the empty top bar
 In the option search, look for "pin" and turn on "topbar pin shortcuts". While the text field is empty, the top bar shows three pins. Hold one, tap "main shortcut" and set it in the shortcut box. After that a tap on the pin types it.

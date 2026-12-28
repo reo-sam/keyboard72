@@ -78,7 +78,7 @@ The note is not a guess from the button: `shortcut_note.cpp` watches the box ope
 
 ### Shift inside a word
 
-The engine switches the first letter of a word only when it knows the word, which it doesn't for a cursor placed by a tap in the text. `word_caps.cpp` keeps the text around the cursor as the app reports it, and gives the engine the word for the length of one shift tap. Giving it for longer changed backspace and the flick up from the space bar.
+The engine has this itself (`Moopad::justCursorCapitalize`, the diamond on the shift key), but only for a cursor moved with the space bar, and it then replaces the word by the two halves it remembers. If the last movement's text comes after the finger is up, or a space is typed there, those halves are not what stands around the cursor, and the replacement lands a letter off. `word_caps.cpp` takes the engine's change away and only reports the tap; `TextSyncController.switchCapital` reads the word from the field and changes what stands before the cursor, with no absolute positions. The same remembered halves serve the flick up from the space bar and backspace, so they are corrected, or the change is dropped, when they differ from the text.
 
 ### Learning from use
 

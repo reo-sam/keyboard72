@@ -140,6 +140,13 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - The manual has voice typing, paste and clipboard history on a key, shortcuts on space with a letter, the emoji row
   and the joined backup
 
+### 72.0.11
+
+- Fixed: shift with the cursor inside a word could damage it ("what" became "wWhat"). The engine went by where it
+  remembered the cursor in the word, which can be a letter off after a slide along the space bar. Now the word is read
+  from the text field at that moment, and nothing outside its first part is touched. 72.0.9 had the fault as well
+- The manual explains Expandify under its own name, with how to change and remove an entry
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,
