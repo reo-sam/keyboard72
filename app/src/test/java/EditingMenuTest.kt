@@ -133,7 +133,7 @@ class EditingMenuTest {
     @Test
     fun `an app's answer to a command reaches the engine at once`() {
         val field = Field("one two|")
-        field.sync.beforeAppCommand(field.ic, edits = true)
+        field.sync.beforeAppCommand(field.ic, edits = true) {}
         field.told = null
         field.ic.setSelection(3, 3)
         field.sync.onUpdateSelection(3, 3, -1, -1, field.ic) { if (it is TextBoxEvent.Selection) field.told = it }

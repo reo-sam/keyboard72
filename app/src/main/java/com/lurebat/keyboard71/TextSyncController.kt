@@ -49,6 +49,18 @@ class TextSyncController {
     private var returnDistance: Int? = null
     private var jumpsToIgnore = 0
 
+    // The engine still holds the word it is typing. Where that word is no longer marked in the field, the engine has to
+    // be told to let go of it, or it would put the word there a second time. See [releaseWord].
+    private var engineHasWord = false
+
+    // Where the changes made here should leave the selection and the word being typed, until Android has reported it.
+    private data class Positions(val selStart: Int, val selEnd: Int, val wordStart: Int, val wordEnd: Int, val at: Long = 0)
+    private val unreported = ArrayDeque<Positions>()
+    private var lastReport: Positions? = null
+    private var wordsReported = false
+    private var wordsMissing = 0
+    private val reportsWord get() = wordsReported || wordsMissing < 2  // the app says which word is marked; some never do
+
     val hasCandidate: Boolean
         get() = candidateStart != -1 && candidateEnd != -1 && candidateStart != candidateEnd
 
@@ -82,6 +94,10 @@ class TextSyncController {
         selectionMode = false
         didProcessTextOps = false
         returnDistance = null
+        unreported.clear()
+        lastReport = null
+        wordsReported = false
+        wordsMissing = 0
 
         signalCursorCandidacyResult(ic, "startInputView", dispatchEvent)
     }
@@ -95,6 +111,14 @@ class TextSyncController {
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
         val now = System.currentTimeMillis()
+        if (candidatesStart != candidatesEnd) wordsReported = true
+        else if (unreported.any { it.wordStart != it.wordEnd && it.selStart == newSelStart && it.selEnd == newSelEnd }) wordsMissing++
+        val isOwn = isOwnReport(Positions(newSelStart, newSelEnd, candidatesStart, candidatesEnd), now)
+        if (isOwn && (hasCandidate || unreported.isNotEmpty())) {
+            // However late it comes: the changes made here are further by now, and the engine knows them.
+            didProcessTextOps = unreported.isNotEmpty()
+            return
+        }
         val isRecentOwnOp = now >= answerUntilMillis && (didProcessTextOps || now - lastTextOpTimeMillis < 55)
 
         if (selectionMode && newSelEnd == selectionStart && newSelStart in 0 until newSelEnd) {
@@ -116,6 +140,26 @@ class TextSyncController {
         }
     }
 
+    /** Whether [report] is about a change made here that hasn't been reported yet, or repeats the report before it. */
+    private fun isOwnReport(report: Positions, now: Long): Boolean {
+        fun same(own: Positions) = own.selStart == report.selStart && own.selEnd == report.selEnd &&
+            (!reportsWord || (own.wordStart == report.wordStart && own.wordEnd == report.wordEnd))
+        while (unreported.isNotEmpty() && now - unreported.first().at > REPORT_MILLIS) unreported.removeFirst()
+        val index = unreported.indexOfFirst(::same)
+        if (index < 0) return (lastReport?.let(::same) == true).also { lastReport = report }
+        lastReport = unreported[index]
+        repeat(index + 1) { unreported.removeFirst() }
+        return true
+    }
+
+    /** The word being typed stays in the field as it is, and is typed no more. */
+    private fun releaseWord(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
+        ic?.finishComposingText()
+        clearCandidate()
+        if (engineHasWord) dispatchEvent(TextBoxEvent.Reset)
+        engineHasWord = false
+    }
+
     fun onViewClicked(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
         if (ic != null) {
             ic.setComposingRegion(-1, -1)
@@ -128,8 +172,8 @@ class TextSyncController {
     /** A fresh engine doesn't know the word being typed: leave it in the field as it is, or typing on would replace it. */
     fun onEngineRestart(ic: InputConnection?, dispatchEvent: (TextBoxEvent) -> Unit) {
         endMenuSelection()
-        ic?.finishComposingText()
-        clearCandidate()
+        engineHasWord = false
+        releaseWord(ic, dispatchEvent)
         returnDistance = null
         signalCursorCandidacyResult(ic, "restart", dispatchEvent)
     }
@@ -144,21 +188,62 @@ class TextSyncController {
         val bufferSize = queue.size
         if (bufferSize == 0) return
 
-        val before = listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)
-        ic.beginBatchEdit()
+        beginBatch(ic)
         try {
             for (i in 0 until bufferSize) {
                 val op = queue.poll() ?: break
                 val next = queue.peek()
+                // Some apps (Compose) carry a batch out only when it ends: until then the field still reads as before,
+                // and a command would come ahead of the changes made for it.
+                val isCommand = op.isCommand
+                if (isCommand || (batchHasEdits && op !is TextOp.MarkLiquid && op !is TextOp.Solidify)) {
+                    endBatch(ic)
+                    beginBatch(ic, open = !isCommand)
+                }
+                batchHasEdits = true
                 processOperation(op, next, ic, editorInfo, dispatchEvent, handleSpecial)
+                if (isCommand) {
+                    endBatch(ic)
+                    beginBatch(ic)
+                }
+                pendingSignal?.let {
+                    endBatch(ic)
+                    pendingSignal = null
+                    tellEngine(ic, it, dispatchEvent)
+                    beginBatch(ic)
+                }
             }
         } finally {
-            // Android reports only what moved. With nothing to report, the next report
-            // would be about something else, such as a tap elsewhere in the text.
-            if (before != listOf(selectionStart, selectionEnd, candidateStart, candidateEnd)) didProcessTextOps = true
-            lastTextOpTimeMillis = System.currentTimeMillis()
-            ic.endBatchEdit()
+            pendingSignal = null
+            endBatch(ic)
         }
+    }
+
+    private var inBatch = false
+    private var batchHasEdits = false
+    private var pendingSignal: String? = null
+    private var batchStart = Positions(0, 0, -1, -1)
+    private val positions get() = Positions(selectionStart, selectionEnd, candidateStart, candidateEnd)
+
+    private fun beginBatch(ic: InputConnection, open: Boolean = true) {
+        batchStart = positions
+        batchHasEdits = false
+        inBatch = open
+        if (open) ic.beginBatchEdit()
+    }
+
+    private fun endBatch(ic: InputConnection) {
+        // Android reports only what moved. With nothing to report, the next report
+        // would be about something else, such as a tap elsewhere in the text.
+        val now = System.currentTimeMillis()
+        if (batchStart != positions) {
+            didProcessTextOps = true
+            if (unreported.size == MAX_UNREPORTED) unreported.removeFirst()
+            unreported.addLast(positions.copy(at = now))
+        }
+        lastTextOpTimeMillis = now
+        if (inBatch) ic.endBatchEdit()
+        inBatch = false
     }
 
     fun processOperation(
@@ -174,7 +259,8 @@ class TextSyncController {
             return
         }
         jumpsToIgnore = 0
-        if (op !is TextOp.Solidify || !op.isCommand) answerUntilMillis = 0
+        if (!op.isCommand) answerUntilMillis = 0
+        if (op is TextOp.MarkLiquid) engineHasWord = op.newString.isNotEmpty() else if (!op.isCommand) engineHasWord = false
 
         when (op) {
             is TextOp.MarkLiquid -> {
@@ -411,9 +497,8 @@ class TextSyncController {
      * A command that the app carries out by itself, such as "paste" ([edits]: it uses the selection up). What it did
      * shows only in what Android reports next, or not at all: see [retell].
      */
-    fun beforeAppCommand(ic: InputConnection, edits: Boolean) {
-        ic.finishComposingText()
-        clearCandidate()
+    fun beforeAppCommand(ic: InputConnection, edits: Boolean, dispatchEvent: (TextBoxEvent) -> Unit) {
+        releaseWord(ic, dispatchEvent)
         if (edits) endMenuSelection()
         answerUntilMillis = System.currentTimeMillis() + ANSWER_MILLIS
     }
@@ -447,8 +532,7 @@ class TextSyncController {
             else -> return
         }
         val back = command[0] == '-' || command == "u"
-        ic.finishComposingText()
-        clearCandidate()
+        releaseWord(ic, dispatchEvent)
         if (!ownText) {  // a terminal and the like: there is no cursor to set
             val keys = mapOf('-' to KeyEvent.KEYCODE_DPAD_LEFT, '+' to KeyEvent.KEYCODE_DPAD_RIGHT,
                 'u' to KeyEvent.KEYCODE_DPAD_UP, 'd' to KeyEvent.KEYCODE_DPAD_DOWN)
@@ -487,8 +571,7 @@ class TextSyncController {
     ) {
         if (hasSelection) return performBackspacing(null, true, ic, dispatchEvent)
         endMenuSelection()
-        ic.finishComposingText()
-        clearCandidate()
+        releaseWord(ic, dispatchEvent)
         if (!ownText) return sendKey(KeyEvent.KEYCODE_FORWARD_DEL, false)
         val count = BackspaceHelper.characterAfter(textAroundCursor(ic).after(selectionEnd))
         if (count == 0) return
@@ -523,11 +606,16 @@ class TextSyncController {
         }
     }
 
+    /** Tells the engine what stands around the cursor, once the field shows the changes made so far. */
     fun signalCursorCandidacyResult(
         ic: InputConnection?,
         mode: String?,
         dispatchEvent: (TextBoxEvent) -> Unit
     ) {
+        if (inBatch) pendingSignal = mode ?: "" else tellEngine(ic, mode, dispatchEvent)
+    }
+
+    private fun tellEngine(ic: InputConnection?, mode: String?, dispatchEvent: (TextBoxEvent) -> Unit) {
         if (ic == null) {
             dispatchEvent(TextBoxEvent.Reset)
             return
@@ -537,6 +625,7 @@ class TextSyncController {
             ic.finishComposingText()
             clearCandidate()
         }
+        if (!hasCandidate && engineHasWord) releaseWord(ic, dispatchEvent)
 
         // Selected text is not the word being typed: typing replaces it.
         val text = textAroundCursor(ic)
@@ -612,6 +701,10 @@ class TextSyncController {
 
         /** How long an app may take to answer a command. */
         const val ANSWER_MILLIS = 400L
+
+        /** How late an app may report a change made here. */
+        const val REPORT_MILLIS = 2000L
+        const val MAX_UNREPORTED = 64
 
         val WORD_BEFORE = Regex("[\\p{L}\\p{M}]+(?:['’][\\p{L}\\p{M}]+)*['’]?$")
         val WORD_AFTER = Regex("^['’]?[\\p{L}\\p{M}]")
