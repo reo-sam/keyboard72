@@ -2,6 +2,8 @@
 
 Keyboard 72 under a new name (from 72.0.4 on), with parts of Keyboard 67.
 
+**[How to](#how-to)**: voice typing, day and night mode, themes, the editing menu and more, with pictures.
+
 Nintype (or keyboard 69 on android) ported to arm64. Tested on a pixel 10. Forked from lurebat's
 [Keyboard 71](https://github.com/lurebat/keyboard71), which is itself a (very good!) attempt at fixing up and modernizing nintype.
 
@@ -14,6 +16,100 @@ It's very hard (impossible?) to make extensive changes to the binary as one pers
 Thanks for a great keyboard jormy!
 
 #nintype4lyfe
+
+## How to
+
+Tap a line to open it. The app's own manual has all of this and more.
+
+<details open>
+<summary><b>Voice typing: speak instead of typing</b></summary>
+
+Nin4life does not listen itself: a tap on its globe key opens a voice keyboard that you install beside it, such as
+[Volla Speech](https://github.com/AlphaMiro9/Volla-Speech) or
+[Offline Voice Input](https://github.com/notune/android_transcribe_app). From 72.0.10 on.
+
+1. Install the voice keyboard, open it once and set it up there (microphone, language). Then find the list of keyboards
+   in Android's settings and switch it on. The list's name differs: "Manage keyboards" on a OnePlus, "On-screen keyboard" on others.
+2. Open the Nin4life app, scroll down to **07 Voice typing** and tap the name of the voice keyboard.
+3. The globe key now has a small microphone. Tap it.
+4. Speak. The voice keyboard's own keyboard or back button returns to Nin4life. In Volla Speech it is the button at the left.
+
+Holding the globe still opens its menu.
+
+<img src="docs/how-to/voice-typing.jpg" width="400" alt="Voice typing in four steps: Volla Speech switched on in Android's list of keyboards, chosen under 07 Voice typing in the Nin4life app, the globe key with a small microphone circled on the keyboard, and Volla Speech listening with its keyboard button circled">
+
+</details>
+
+<details>
+<summary><b>Day and night mode</b></summary>
+
+Off at first. In the Nin4life app, under **05 Themes**, tap **Choose a theme**, then **Light and dark**. Pick one theme under
+**In light mode** and one under **In dark mode**. The keyboard then changes with Android's dark mode. From 72.0.9 on.
+
+<img src="docs/how-to/day-and-night.png" width="400" alt="The Themes page with Light and dark chosen: first In light mode with a light theme, then In dark mode with a dark theme, and the keyboard in both">
+
+</details>
+
+<details>
+<summary><b>Themes</b></summary>
+
+In the Nin4life app, under **05 Themes**, tap **Choose a theme** and pick one of the 27. You can change its background and letters
+and save it under a name.
+
+<img src="docs/how-to/themes.jpg" width="400" alt="The Themes page with the theme Sunset chosen and the orange keyboard it gives, then a navy background and amber letters chosen and the keyboard with those">
+
+</details>
+
+<details>
+<summary><b>Editing menu: cut, copy, paste, undo, move the cursor</b></summary>
+
+Slide right from the globe key onto the space bar, in one go. Tap **abc** to get the letters back. From 72.0.12 on.
+
+<img src="docs/how-to/editing-menu.jpg" width="400" alt="An arrow from the globe key to the right along the space bar, the editing menu with its keys, and the same menu with select lit">
+
+</details>
+
+<details>
+<summary><b>Your own text on a key</b></summary>
+
+Hold a letter until a pencil shows and let go. Tap **TEXT..**, type your text, tap **set!**, then **YES**: until you do, nothing
+is saved. From then on, hold the letter for a moment and let go.
+
+<img src="docs/how-to/own-text-on-a-key.jpg" width="400" alt="Five steps on the keyboard: the pencil over the held letter S, the button TEXT.., the text See you with set!, the button YES, and See you showing over the held S">
+
+</details>
+
+<details>
+<summary><b>All your shortcuts in one place</b></summary>
+
+In the Nin4life app, under **08 Shortcuts**, tap **See your shortcuts**. Tap one to change or remove it. From 72.0.12 on.
+
+<img src="docs/how-to/shortcuts-page.png" width="400" alt="The Shortcuts page with made-up examples, such as brb for be right back, and the buttons Change and Remove">
+
+</details>
+
+<details>
+<summary><b>Emoji</b></summary>
+
+Hold the globe key, slide up to "emoji" and let go.
+
+<img src="docs/how-to/emoji.jpg" width="400" alt="The menu of the held globe key with emoji marked, and the emoji board in color">
+
+</details>
+
+<details>
+<summary><b>Backup and restore</b></summary>
+
+In the Nin4life app, under **04 Backup and restore**. Make a copy before every update, or choose a folder once for a weekly one.
+The file holds words you have typed, so don't keep it in a shared folder.
+
+<img src="docs/how-to/backup.png" width="400" alt="The part Backup and restore of the app's page, with Everything, Export, Choose a folder and Import numbered 1 to 4">
+
+</details>
+
+The pictures were drawn on a computer by the keyboard's own engine and the app's own pages (72.0.13), with made-up text. Only
+Android's list of keyboards and the open Volla Speech are screenshots from a phone.
+
 ## Changes
 
 - Runs on modern arm64-only phones. Some extra documentation here:
