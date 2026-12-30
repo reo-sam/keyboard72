@@ -275,6 +275,22 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - Each screen of a foldable keeps its own size. What was set on RESIZE with the phone open used to count for the small
   screen too. A screen that the app has not seen before starts at the normal size
 
+### 72.0.15
+
+The one-handed keyboard on a wide screen: a phone held sideways, or a foldable opened. The engine kept 50 units (about 100
+pixels) free beside the keys whatever the width, so that sideways it covered nearly the whole screen.
+
+![The one-handed keyboard sideways, for each hand, before and after](docs/one-hand-sideways.jpg)
+
+- Fixed: it stays on its side, and starts about as wide as the one-handed keyboard is upright
+- Fixed: it is as high as the keyboard for two hands, and no longer rises over the text. A height set on RESIZE with one
+  hand is kept
+- Fixed: both hands have the same size. What is set for one counts for the other
+- Fixed: the arrow that changes hands could go missing. RESIZE now always leaves room for it
+- Fixed: SPLIT, CENTER and MOVE on RESIZE took the one-handed keyboard apart. With one hand on, SPLIT and CENTER do
+  nothing, also upright, FULLSIZE brings its first size back, and MOVE keeps it near its side
+- Fixed: switching to or from one hand just as the keyboard changed its size could store one size in place of the other
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

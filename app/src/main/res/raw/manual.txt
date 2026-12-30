@@ -278,6 +278,8 @@ Turns off most animations. Hold the space bar, then tap POWER SAVER.
 
 ## One hand
 Hold the space bar, then tap the picture of the hand. The keys curve to one side and the space bar goes away. To switch it off, tap the three lines, then the hand again.
+The small arrow beside the keys moves them to the other hand. Sideways, both hands have the same size, and the keyboard is as high as the one for two hands until you set another height.
+To change its size, use RESIZE while one hand is on. SPLIT and CENTER are for two hands only. FULLSIZE brings its first size back.
 
 # Make it yours
 
