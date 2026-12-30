@@ -91,6 +91,12 @@ public class NINLib {
 
     public static native void setSelecting(boolean on);
 
+    // Keyboard 72: the sizes set on the engine's RESIZE page and its zoom, null if there is no
+    // keyboard yet, and those of another screen of the phone in their place (see ScreenSizes).
+    public static native int[] readSizes();
+
+    public static native boolean writeSizes(int[] sizes);
+
     // Keyboard 72: a message on the space bar for a moment, UTF-8.
     public static native void showOnSpaceBar(byte[] text);
 

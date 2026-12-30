@@ -266,6 +266,15 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 - Undo and redo are sent as Ctrl+Z and Ctrl+Shift+Z. Android's own command reached only Android's own text fields
 - The manual says how to put delete on the quick slide down from backspace
 
+### 72.0.14
+
+- Fixed: turned sideways, the keyboard stayed as narrow and as high as it was upright, and on a foldable it kept the
+  size of the other screen. Android makes a new keyboard service each time another keyboard was used in between, voice
+  typing for example, but the keyboard went on asking the first one for the size of the screen. Keyboard 71 and 72
+  have the same code
+- Each screen of a foldable keeps its own size. What was set on RESIZE with the phone open used to count for the small
+  screen too. A screen that the app has not seen before starts at the normal size
+
 ## Building
 
 You need JDK 17 and an Android SDK with platform 33, build-tools 33.0.1,

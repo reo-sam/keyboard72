@@ -1,18 +1,20 @@
 package com.lurebat.keyboard71
 
 import android.content.Context
-import android.content.res.Configuration
+import android.content.MutableContextWrapper
 import android.graphics.PixelFormat
 import android.opengl.EGL14
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.WindowManager
 import com.jormy.nin.EXSurfaceView
 import com.jormy.nin.NINLib
 import com.jormy.nin.NINLib.init
@@ -34,7 +36,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-class NINView(context: Context) : EXSurfaceView(context) {
+/**
+ * The keyboard. One view serves the whole process, since the engine keeps its OpenGL objects, but not
+ * one service: Android makes a new one each time another keyboard was used in between, and keeps
+ * only the newest up to date about the screen. So everything that asks for the screen, or for dark
+ * mode, asks [context], which is always the newest service (see [serve]); View.getResources would
+ * stay with the first one.
+ */
+class NINView private constructor(private val service: MutableContextWrapper) : EXSurfaceView(service) {
+    constructor(context: Context) : this(MutableContextWrapper(context))
+
+    /** This view goes to [context]'s window now. */
+    fun serve(context: Context) {
+        service.baseContext = context
+    }
+
+    private val screenResources get() = service.resources
+
     var desiredRoenFullscreen = false
     var desiredRoenPixelHeight = 800.0f
     var desiredRoenPixelWidth = 640.0f
@@ -84,38 +102,75 @@ class NINView(context: Context) : EXSurfaceView(context) {
         setRenderer(Renderer())
         setPreserveEGLContextOnPause(true)
         globalView = this
-        val metrics = resources.displayMetrics
-        devicePPI = metrics.xdpi
-        devicePortraitWidth = Math.min(metrics.widthPixels, metrics.heightPixels).toFloat()
+        screens = ScreenSizes(sizePrefs.getString("screens", null)) { sizePrefs.edit().putString("screens", it).apply() }
+        screen = findScreen()
         restoreSize()
+        requestedHeight = desiredRoenPixelHeight
+        requestedFullscreen = desiredRoenFullscreen
+        requestedScaling = desiredScaling
         onResume()
     }
 
     // The engine sets the keyboard's size only once it has started; until then
     // the view used an 800-unit default. Start at the size it last asked for
-    // (per orientation: the same units give different heights) instead.
+    // (per orientation: the same units give different heights, and per screen of a
+    // foldable) instead.
     private val sizePrefs
         get() = context.getSharedPreferences("keyboard_size", Context.MODE_PRIVATE)
     private val orientationKey
-        get() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait"
+        get() = if (metrics.let { it.widthPixels > it.heightPixels }) "landscape" else "portrait"
+
+    private val screenKey get() = if (screen == 0) "" else "_$screen"
 
     private fun restoreSize() {
-        val key = orientationKey
+        val key = orientationKey + screenKey
         desiredRoenPixelHeight = sizePrefs.getFloat("height_$key", desiredRoenPixelHeight)
         desiredRoenFullscreen = sizePrefs.getBoolean("fullscreen_$key", desiredRoenFullscreen)
-        desiredScaling = sizePrefs.getFloat("scaling", desiredScaling)
-        requestedHeight = desiredRoenPixelHeight
-        requestedFullscreen = desiredRoenFullscreen
-        requestedScaling = desiredScaling
+        desiredScaling = sizePrefs.getFloat("scaling$screenKey", desiredScaling)
     }
 
     private fun saveSize() {
-        val key = orientationKey
+        val key = orientationKey + screenKey
         sizePrefs.edit()
             .putFloat("height_$key", desiredRoenPixelHeight)
             .putBoolean("fullscreen_$key", desiredRoenFullscreen)
-            .putFloat("scaling", desiredScaling)
+            .putFloat("scaling$screenKey", desiredScaling)
             .apply()
+    }
+
+    // The window is as wide as the screen. Where Android's word on the screen does not fit that, it is
+    // old, and the display itself is asked. (Bars at the sides make a small difference.)
+    @Volatile private var windowWidth = 0  // while it does not fit
+    private val metrics: DisplayMetrics
+        get() {
+            val window = windowWidth
+            if (window == 0) return screenResources.displayMetrics
+            @Suppress("DEPRECATION")
+            val display = (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
+            return DisplayMetrics().also {
+                display.getRealMetrics(it)
+                it.widthPixels = window
+            }
+        }
+
+    private fun findScreen(): Int = metrics.let { screens.find(it.widthPixels, it.heightPixels) }
+
+    /**
+     * Main thread, on each layout: a foldable that was opened or closed. The keyboard takes the size
+     * it last had on this screen at once; the engine is told in followScreen.
+     */
+    private fun noticeScreen(widthMeasureSpec: Int) {
+        val window = MeasureSpec.getSize(widthMeasureSpec)
+        val fits = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.EXACTLY || window == 0 ||
+            ScreenSizes.isSame(window, screenResources.displayMetrics.widthPixels)
+        windowWidth = if (fits) 0 else window
+        val now = findScreen()
+        if (now == screen) return
+        screen = now
+        restoreSize()
+        if (requestedFullscreen) requestedHeight = fullHeight()
+        holdLayout()
+        if (now == engineScreen) releaseLayout(SETTLE_MS)  // else followScreen does
     }
 
     class ContextFactory : EGLContextFactory {
@@ -230,7 +285,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
         get() = desiredPixelWidthFor(desiredScaling)
 
     private fun desiredPixelWidthFor(scaling: Float): Float {
-            val metrics = resources.displayMetrics
+            val metrics = metrics
             val width = metrics.widthPixels.toFloat()
             val height = metrics.heightPixels.toFloat()
             val ppi = metrics.xdpi
@@ -286,7 +341,8 @@ class NINView(context: Context) : EXSurfaceView(context) {
 
     // android.view.SurfaceView, android.view.View
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val metrics = resources.displayMetrics
+        noticeScreen(widthMeasureSpec)
+        val metrics = metrics
         val wwww = (metrics.widthPixels + 2).toFloat()
         val height = (metrics.heightPixels + 2).toFloat()
         tracedims(
@@ -336,6 +392,7 @@ class NINView(context: Context) : EXSurfaceView(context) {
                     if (System.nanoTime() - surfaceChangedNanos > SETTLED_NANOS) {
                         while (true) engineTasks.poll()?.run() ?: break
                     }
+                    followScreen()
                     step()
                     if (NINLib.voiceKeyTapped()) SoftKeyboard.keyboard?.openVoiceKeyboard()
                     repeat(NINLib.shiftTapsInWord()) { SoftKeyboard.doTextOp(TextOp.SwitchCapital) }
@@ -426,7 +483,9 @@ class NINView(context: Context) : EXSurfaceView(context) {
         }
 
         private fun initEngine() {
-            val metrics = globalView.resources.displayMetrics
+            val metrics = globalView.metrics
+            devicePPI = metrics.xdpi
+            devicePortraitWidth = min(metrics.widthPixels, metrics.heightPixels).toFloat()
             engineContext = ContextFactory.eglContext
             init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
             Themes.show(Themes.slot(globalView.context))  // a fresh engine is back at the dark one
@@ -436,8 +495,44 @@ class NINView(context: Context) : EXSurfaceView(context) {
         // initEngine and after stopEngine.
         private var engineContext: EGLContext? = null
 
+        // The screens of this phone, and the one the keyboard is laid out for.
+        private lateinit var screens: ScreenSizes
+        @Volatile private var screen = 0
+
+        // The screen whose sizes the engine has; -1 until its first step. Set on the GL thread.
+        @Volatile private var engineScreen = -1
+        private var framesToLook = 0
+
+        /**
+         * GL thread, before each step of an initialized engine: gives it the sizes of the screen in
+         * use when that is another one, and now and then remembers what is set on it.
+         */
+        private fun followScreen() {
+            val now = screen
+            if (now != engineScreen) {
+                if (engineScreen >= 0) screens.remember(engineScreen, NINLib.readSizes())
+                val metrics = globalView.metrics
+                val inches = min(metrics.widthPixels, metrics.heightPixels) / metrics.xdpi
+                val sizes = screens.wanted(now, NINLib.readSizes(), inches)
+                if (sizes != null && NINLib.writeSizes(sizes)) screens.remember(now, sizes)
+                // The engine asks for a height only when it is not what it last asked for, and
+                // noticeScreen has taken an older one. While it starts, the boot screen does this.
+                if (engineScreen >= 0) main.post { releaseLayout(SETTLE_MS) }
+                engineScreen = now
+                framesToLook = FRAMES_TO_LOOK
+            } else if (--framesToLook <= 0) {
+                framesToLook = FRAMES_TO_LOOK
+                screens.remember(engineScreen, NINLib.readSizes())
+            }
+        }
+
+        private const val FRAMES_TO_LOOK = 60
+        private const val SETTLE_MS = 300L
+
         /** Shuts the engine down; the next [initEngine] boots a fresh one. */
         private fun stopEngine() {
+            if (engineContext != null && engineScreen >= 0) screens.remember(engineScreen, NINLib.readSizes())
+            engineScreen = -1
             NINLib.restartEngine()
             engineContext = null
             SoftKeyboard.keyboard?.bootScreen?.let { screen -> screen.post { screen.watch() } }
@@ -563,7 +658,8 @@ class NINView(context: Context) : EXSurfaceView(context) {
         // While the engine starts, its size requests change within a few
         // hundred ms (e.g. 432 units, then 560 once its settings apply). The
         // boot screen holds layout until they settle, so the keyboard keeps its
-        // size instead of jumping; only the last request is applied.
+        // size instead of jumping; only the last request is applied. The same
+        // goes for a foldable that was opened or closed (noticeScreen).
         private val main = Handler(Looper.getMainLooper())
         private var layoutHeld = false
         private val applySize = Runnable {
@@ -601,13 +697,14 @@ class NINView(context: Context) : EXSurfaceView(context) {
             }
         }
 
+        private fun fullHeight(): Float {
+            val metrics = globalView.metrics
+            val wantedRatio = (metrics.heightPixels - 240).toFloat() / metrics.widthPixels.toFloat()
+            return globalView.desiredPixelWidthFor(requestedScaling) * wantedRatio
+        }
+
         fun adjustKeyboardDimensions(wantedRoenHeight: Float, fullscreen: Boolean) {
-            var height = 2.0f * wantedRoenHeight
-            if (fullscreen) {
-                val metrics = globalView.resources.displayMetrics
-                val wantedRatio = (metrics.heightPixels - 240).toFloat() / metrics.widthPixels.toFloat()
-                height = globalView.desiredPixelWidthFor(requestedScaling) * wantedRatio
-            }
+            val height = if (fullscreen) fullHeight() else 2.0f * wantedRoenHeight
             prin("::::::::::: onAdjustKeyboardDimension : $wantedRoenHeight // $fullscreen -> $height")
             requestedHeight = height
             requestedFullscreen = fullscreen
