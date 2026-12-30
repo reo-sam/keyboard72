@@ -280,6 +280,8 @@ Parts of Noorquacker's [Keyboard 67](https://github.com/Noorquacker/keyboard67),
 The one-handed keyboard on a wide screen: a phone held sideways, or a foldable opened. The engine kept 50 units (about 100
 pixels) free beside the keys whatever the width, so that sideways it covered nearly the whole screen.
 
+![The one-handed keyboard sideways, for each hand, before and after](docs/one-hand-sideways.jpg)
+
 - Fixed: it stays on its side, and starts about as wide as the one-handed keyboard is upright
 - Fixed: it is as high as the keyboard for two hands, and no longer rises over the text. A height set on RESIZE with one
   hand is kept
