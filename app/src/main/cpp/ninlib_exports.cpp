@@ -27,6 +27,7 @@
 #include "edit_menu.h"
 #include "engine.h"
 #include "log.h"
+#include "screen_sizes.h"
 #include "see_through.h"
 #include "shortcut_list.h"
 #include "shortcut_note.h"
@@ -432,6 +433,23 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_closeEditMenu(JNIEnv* env, jcla
 
 // Whether moving the cursor selects, which the editing menu shows. On the GL thread.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setSelecting(JNIEnv*, jclass, jboolean on) { nin::setSelecting(on); }
+
+// The keyboard's sizes as set in the engine, for a phone with more than one screen (screen_sizes.h). On the GL thread.
+JNIEXPORT jintArray JNICALL Java_com_jormy_nin_NINLib_readSizes(JNIEnv* env, jclass cls) {
+  Entry e(env, cls);
+  const std::vector<int32_t> sizes = nin::readSizes(*g_engine);
+  if (sizes.empty()) return nullptr;
+  jintArray out = env->NewIntArray(jsize(sizes.size()));
+  env->SetIntArrayRegion(out, 0, jsize(sizes.size()), sizes.data());
+  return out;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_jormy_nin_NINLib_writeSizes(JNIEnv* env, jclass cls, jintArray sizes) {
+  Entry e(env, cls);
+  std::vector<int32_t> numbers(size_t(env->GetArrayLength(sizes)));
+  env->GetIntArrayRegion(sizes, 0, jsize(numbers.size()), numbers.data());
+  return nin::writeSizes(*g_engine, numbers);
+}
 
 // A message on the space bar, UTF-8. On the GL thread.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_showOnSpaceBar(JNIEnv* env, jclass cls, jbyteArray text) {

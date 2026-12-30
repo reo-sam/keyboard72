@@ -294,7 +294,7 @@ It is on in a new install and holds a few options back. Lines marked "always off
 In the full list, slide left on an option to read its explanation.
 
 ## Size and height
-Gear, then RESIZE. Drag the arrows, then tap "exit".
+Gear, then RESIZE. Drag the arrows, then tap "exit". Upright and sideways each have their own size, and on a foldable so does each screen. Set each one while you are using it.
 
 ## Themes
 In this app, tap "Choose a theme" under Themes. The keyboard stays open and shows each choice at once. Pick a ready-made theme. Then, if you like, change its background color, its letters, or how strongly the key shapes show.

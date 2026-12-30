@@ -162,6 +162,7 @@ class SoftKeyboard : InputMethodService() {
         if (view == null) {
             ninView = NINView(this)
         } else {
+            view.serve(this)
             (view.parent as ViewGroup?)?.removeView(view)
         }
         // The keyboard view fills a frame that can also hold the autofill chips
