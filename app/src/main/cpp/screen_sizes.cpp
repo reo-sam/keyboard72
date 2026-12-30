@@ -6,6 +6,7 @@
 #include "guest.h"
 #include "guest_string.h"
 #include "log.h"
+#include "one_hand.h"
 
 namespace nin {
 namespace {
@@ -45,6 +46,7 @@ bool writeSizes(Engine& e, const std::vector<int32_t>& sizes) {
   const uint32_t m = moopad(g);
   if (!m || g.engineImageVerified != 1 || !sane(sizes)) return false;
   const GuestString why(g, "screen");
+  settleHand(e);
   // The numbers in use go to where they belong first: that may be the layout for one hand.
   e.callExport("_ZN5Emkey6Moopad26saveToLayoutFromProperSaveERKSs", {m, why.address()});
   for (size_t i = 0; i < kNumbers; i++) g.w32(place(m, i), uint32_t(sizes[i]));

@@ -26,6 +26,7 @@ The keyboard's engine (`src/main/jniLibs/armeabi/libgl2jni.so`) is a 32-bit ARM 
 | `shortcut_note.{h,cpp}` | "Saved" or "Not saved" on the space bar after the shortcut box, and the unseen close area of the text box. |
 | `word_caps.{h,cpp}` | Shift inside a word switches its first letter. |
 | `screen_sizes.{h,cpp}` | Reads and sets what the engine's RESIZE page and zoom set, so that each screen of a foldable can have its own (`ScreenSizes.kt`). |
+| `one_hand.{h,cpp}` | The one-handed keyboard on a wide screen: on one side, as high as the one for two hands, the same size for both hands. |
 | `themes.{h,cpp}` | Reads, sets and edits the engine's light and dark themes, and tells it which to show (launch page, `Themes.kt`). |
 | `see_through.{h,cpp}` | Makes the background see-through and leaves the letters solid. |
 | `guest_string.h` | The engine's `std::string`, for `backup` and `themes`. |

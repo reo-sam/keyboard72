@@ -487,6 +487,7 @@ class NINView private constructor(private val service: MutableContextWrapper) : 
             devicePPI = metrics.xdpi
             devicePortraitWidth = min(metrics.widthPixels, metrics.heightPixels).toFloat()
             engineContext = ContextFactory.eglContext
+            NINLib.setScreenInches(metrics.widthPixels / metrics.xdpi)
             init(surfaceWidth, surfaceHeight, metrics.widthPixels, metrics.heightPixels)
             Themes.show(Themes.slot(globalView.context))  // a fresh engine is back at the dark one
         }

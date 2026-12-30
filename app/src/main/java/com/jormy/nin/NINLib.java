@@ -91,6 +91,9 @@ public class NINLib {
 
     public static native void setSelecting(boolean on);
 
+    // Keyboard 72: the width of the screen, before init. A one-handed keyboard stays on one side of a wide one.
+    public static native void setScreenInches(float width);
+
     // Keyboard 72: the sizes set on the engine's RESIZE page and its zoom, null if there is no
     // keyboard yet, and those of another screen of the phone in their place (see ScreenSizes).
     public static native int[] readSizes();

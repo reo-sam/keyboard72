@@ -27,6 +27,7 @@
 #include "edit_menu.h"
 #include "engine.h"
 #include "log.h"
+#include "one_hand.h"
 #include "screen_sizes.h"
 #include "see_through.h"
 #include "shortcut_list.h"
@@ -270,6 +271,7 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_init(JNIEnv* env, jclass cls, j
     g_stage = kInitializing;
     nin::bootLog(nin::BootLine::Step, "loading dictionaries + layout");
   }
+  nin::noteSurface(w, sw, sh);
   e.call("init", {uint32_t(w), uint32_t(h), uint32_t(sw), uint32_t(sh)});
   if (g_stage == kInitializing) {
     g_stage = kDrawing;
@@ -433,6 +435,9 @@ JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_closeEditMenu(JNIEnv* env, jcla
 
 // Whether moving the cursor selects, which the editing menu shows. On the GL thread.
 JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setSelecting(JNIEnv*, jclass, jboolean on) { nin::setSelecting(on); }
+
+// How wide the screen is, before init: a one-handed keyboard does not reach across a wide one (one_hand.h).
+JNIEXPORT void JNICALL Java_com_jormy_nin_NINLib_setScreenInches(JNIEnv*, jclass, jfloat width) { nin::setScreenInches(width); }
 
 // The keyboard's sizes as set in the engine, for a phone with more than one screen (screen_sizes.h). On the GL thread.
 JNIEXPORT jintArray JNICALL Java_com_jormy_nin_NINLib_readSizes(JNIEnv* env, jclass cls) {

@@ -10,6 +10,7 @@
 #include "shortcut_note.h"
 #include "edit_menu.h"
 #include "voice_key.h"
+#include "one_hand.h"
 #include "word_caps.h"
 #include "word_use.h"
 #include "backup.h"
@@ -66,6 +67,7 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   for (std::string& name : wordCapsSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : voiceKeySymbols()) hooked.push_back(std::move(name));
   for (std::string& name : editMenuSymbols()) hooked.push_back(std::move(name));
+  for (std::string& name : oneHandSymbols()) hooked.push_back(std::move(name));
   for (std::string& name : shortcutNoteSymbols()) hooked.push_back(std::move(name));
   guest_.loadElf(std::move(packed), hooked);
   guest_.watchAssertions();
@@ -90,6 +92,7 @@ void Engine::boot(std::unique_ptr<EngineImage> packed) {
   installShortcutNote(*this);
   installVoiceKey(*this);
   installEditMenu(*this);
+  installOneHand(*this);
   if (platform_.before_constructors) platform_.before_constructors();
   guest_.runConstructors();
   NIN_LOGI("engine constructors done");
