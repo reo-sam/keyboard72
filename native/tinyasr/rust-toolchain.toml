@@ -1,0 +1,6 @@
+# One exact compiler, so two builds of one commit make the same library. Keyboard 72 ships
+# arm64-v8a only.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["aarch64-linux-android"]
