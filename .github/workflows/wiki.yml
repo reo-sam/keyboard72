@@ -1,0 +1,41 @@
+# Puts docs/wiki onto this repository's Wiki tab.
+# Runs when docs/wiki changes on keyboard72, or by hand: Actions, "Update the wiki", Run workflow.
+# Change pages in docs/wiki and not in the Wiki tab: the next run writes over a page edited there.
+# Pages added in the Wiki tab under other names stay. A page removed here has to be deleted there by hand.
+name: Update the wiki
+
+on:
+  push:
+    branches: [keyboard72]
+    paths: ['docs/wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: wiki
+
+jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          SITE: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -eu
+          git config --global "http.$SITE/.extraheader" "Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git clone -q --depth 1 --branch "$REF" "$SITE/$REPO.git" code
+          git clone -q "$SITE/$REPO.wiki.git" wiki
+          cp -r code/docs/wiki/. wiki/
+          cd wiki
+          git add -A
+          if git diff --cached --quiet; then echo "The wiki is up to date."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Update from docs/wiki"
+          git push -q origin HEAD
+          git show --stat --format=%h | tail -1
