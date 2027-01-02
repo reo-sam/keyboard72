@@ -29,6 +29,8 @@ import com.jormy.nin.NINLib.onChangeAppOrTextbox
 import com.jormy.nin.NINLib.onExternalSelChange
 import com.jormy.nin.NINLib.onTextSelection
 import com.jormy.nin.NINLib.onWordDestruction
+import com.lurebat.keyboard71.speech.SpeechInput
+import com.lurebat.keyboard71.speech.SpeechPacks
 import com.lurebat.keyboard71.tasker.triggerBasicTaskerEvent
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -100,13 +102,37 @@ class SoftKeyboard : InputMethodService() {
         if (changed && isInputViewShown) resendField()  // an idle engine redraws the key only then
     }
 
+    /** Voice typing with TinyASR, when it is the globe key's choice (speech/SpeechInput). */
+    val speech by lazy { SpeechInput(this) }
+
     /** The globe key was tapped. Any thread. */
     fun openVoiceKeyboard() = mainHandler.post {
         val voice = voiceKeyboard ?: return@post
+        if (voice.id == SpeechInput.VOICE_KEY_ID) {
+            val missing = speech.toggle() ?: return@post
+            showOnSpaceBar(when (missing) {
+                SpeechPacks.Missing.LIBRARY -> "This build has\nno TinyASR"
+                SpeechPacks.Missing.MICROPHONE -> "TinyASR: allow the\nmicrophone in the app"
+                else -> "TinyASR: get its files\nin the app, 07"
+            })
+            return@post
+        }
         val there = VoiceKey.available(this).any { it.id == voice.id }
         if (there && runCatching { switchTo(voice.id) }.isSuccess) return@post
         NINView.runOnEngine { NINLib.showOnSpaceBar("${voice.name}\nis not switched on".toByteArray()) }
     }
+
+    /** A short notice where the space bar's label is. */
+    fun showOnSpaceBar(text: String) = NINView.runOnEngine { NINLib.showOnSpaceBar(text.toByteArray()) }
+
+    /** Before TinyASR writes: the word the engine holds stays as it stands, and the text is the app's now. */
+    fun beforeDictation(ic: InputConnection) {
+        ic.finishComposingText()
+        textSyncController.beforeAppCommand(ic, edits = true, ::doTextEvent)
+    }
+
+    /** After TinyASR wrote: the engine reads the text around the cursor again. */
+    fun afterDictation() = retellSoon()
 
     private fun switchTo(keyboard: String) {
         // The word being typed stays as it stands; the other keyboard would replace it.
@@ -122,6 +148,7 @@ class SoftKeyboard : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        if (finishingInput) speech.cancel() else speech.stop()
         NINView.checkTouches(hiding = true)
         CrashReport.setPlace(this, null)
         weeklyCopy.stop()
@@ -133,7 +160,14 @@ class SoftKeyboard : InputMethodService() {
     // A hidden keyboard takes no steps, so it doesn't get to NINView's own trimming.
     private val trimHidden = Runnable { Thread({ NINLib.trimMemory() }, "nin-trim").start() }
 
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        // The microphone is never left on behind a closed keyboard.
+        speech.stop()
+    }
+
     override fun onDestroy() {
+        speech.release()
         rulesScope.cancel()
         mainHandler.removeCallbacks(surfaceCheck)
         mainHandler.removeCallbacks(trimHidden)
@@ -173,6 +207,7 @@ class SoftKeyboard : InputMethodService() {
         (screen.parent as ViewGroup?)?.removeView(screen)
         root.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inlineStrip.attach(root)
+        speech.attach(root)
         return root
     }
 
@@ -198,6 +233,8 @@ class SoftKeyboard : InputMethodService() {
         super.onStartInputView(attribute, restarting)
         mainHandler.removeCallbacks(trimHidden)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !restarting) inlineStrip.clear()
+        // Another field: what TinyASR heard was for the one before. A restart of the same field keeps it.
+        if (!restarting) speech.cancel()
         bootScreen?.watch()
         CrashReport.setPlace(this, attribute.packageName)
 

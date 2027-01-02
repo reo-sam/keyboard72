@@ -172,6 +172,22 @@ abstract class PackNinEngine extends DefaultTask {
         }
     }
 }
+// Voice typing with TinyASR (speech/): tinyasr and its JNI bridge (native/), built by
+// tools/build_tinyasr.sh when cargo and the NDK are on the machine. Without them the app simply
+// has no TinyASR, and its page says so, unless -Pnin.speech.required=true makes that an error.
+def speechLibsDir = layout.buildDirectory.dir('generated/speechLibs')
+android.sourceSets.main.jniLibs.srcDirs += speechLibsDir
+def buildSpeechLibrary = tasks.register('buildSpeechLibrary', Exec) {
+    def script = rootProject.file('tools/build_tinyasr.sh')
+    def required = (findProperty('nin.speech.required') ?: 'false').toString() == 'true'
+    inputs.dir(rootProject.file('native'))
+    inputs.file(script)
+    inputs.property('required', required)
+    outputs.dir(speechLibsDir)
+    commandLine 'sh', script.path, speechLibsDir.get().asFile.path, required ? '1' : '0'
+}
+preBuild.dependsOn(buildSpeechLibrary)
+
 def packNinEngine = tasks.register('packNinEngine', PackNinEngine) {
     engine = file('src/main/jniLibs/armeabi/libgl2jni.so')
     assets = layout.buildDirectory.dir('generated/ninEngineAssets')

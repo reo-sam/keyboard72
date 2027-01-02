@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Voice typing with TinyASR (speech/SpeechInput), asked for only when it is chosen under 07
+         Voice typing. The audio goes to tinyasr, in the app, and is never kept or sent. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- To see which other keyboards are there, for voice typing (VoiceKey). -->
     <queries>
         <intent>

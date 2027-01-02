@@ -484,7 +484,7 @@ private fun ThanksSheet(number: String) {
 
 class NINActivity : ComponentActivity() {
 
-    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, SHORTCUTS, CRASHES }
+    private enum class Page { MAIN, MANUAL, FIELDS, THEMES, SHORTCUTS, CRASHES, SPEECH }
 
     private fun keyboardEnabled() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
         .enabledInputMethodList.any { it.packageName == packageName }
@@ -554,6 +554,7 @@ class NINActivity : ComponentActivity() {
                                 Page.THEMES -> ThemesPage("05", tryFocus, openKeyboard, back)
                                 Page.SHORTCUTS -> ShortcutsPage("08", tryFocus, openKeyboard, back)
                                 Page.FIELDS -> FieldsPage("09", back)
+                                Page.SPEECH -> SpeechPage("07", back)
                                 else -> CrashPage("10", back)
                             }
                         }
@@ -587,7 +588,7 @@ class NINActivity : ComponentActivity() {
 
                         ExtrasSheet("06", openKeyboard)
 
-                        VoiceSheet("07", keyboards)
+                        VoiceSheet("07", keyboards) { page = Page.SPEECH }
 
                         ShortcutsSheet("08") { page = Page.SHORTCUTS }
 
